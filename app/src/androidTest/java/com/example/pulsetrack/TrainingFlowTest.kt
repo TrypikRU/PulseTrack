@@ -24,6 +24,25 @@ class TrainingFlowTest {
 
     private fun click(tag: String) { node(tag).performClick() }
 
+    @Test fun rapidCatalogInputKeepsOnlyLatestQueryAfterRotation() {
+        click("tab/workouts")
+        click("catalog")
+        node("search").performTextReplacement("жим")
+        node("search").performTextReplacement("жим штанги лежа")
+        node("search").performTextReplacement("приседания")
+        node("exercise/squat").assertIsDisplayed()
+        compose.onNodeWithTag("exercise/bench-press").assertDoesNotExist()
+        compose.activityRule.scenario.recreate()
+        node("search").assertTextContains("приседания")
+        node("exercise/squat").assertIsDisplayed()
+        node("search").performTextReplacement("нет такого упражнения")
+        compose.waitUntil(8000) {
+            compose.onAllNodesWithText("Сбросить фильтры").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Сбросить фильтры").performClick()
+        node("exercise/lunge").assertIsDisplayed()
+    }
+
     @Test fun outsideTapClearsFieldInScreenAndDialog() {
         click("tab/workouts")
         click("catalog")

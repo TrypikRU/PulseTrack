@@ -10,6 +10,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -55,8 +58,11 @@ private fun PulseTrackApp(navigation: AppNavigation, training: WorkoutViewModel)
     val entry by controller.currentBackStackEntryAsState()
     val start = navigation.route(navigation.start)
     val messageHost = remember { SnackbarHostState() }
-    LaunchedEffect(training) {
-        training.messages.collect { messageHost.showSnackbar(it) }
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(training, owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            training.messages.collect { messageHost.showSnackbar(it) }
+        }
     }
     fun select(route: String) {
         if (controller.currentDestination?.route == route) return

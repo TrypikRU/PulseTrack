@@ -15,28 +15,22 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.pulsetrack.workout.*
-
-private fun String.normalized() = lowercase().replace('ё', 'е').trim()
 
 @Composable
 internal fun Catalog(
-    data: TrainingData, pick: Boolean, save: (Exercise) -> Unit, back: () -> Unit, add: (Exercise) -> Unit
+    data: TrainingData, pick: Boolean, search: CatalogSearch,
+    save: (Exercise) -> Unit, back: () -> Unit, add: (Exercise) -> Unit
 ) {
-    var query by rememberSaveable { mutableStateOf("") }
-    var muscle by rememberSaveable { mutableStateOf("") }
-    var gear by rememberSaveable { mutableStateOf("") }
-    var favorites by rememberSaveable { mutableStateOf(false) }
+    val filter by search.filter.collectAsStateWithLifecycle()
+    val (query, muscle, gear, favorites) = filter
+    val state by search.result.collectAsStateWithLifecycle()
     var creating by rememberSaveable { mutableStateOf(false) }
     var detail by rememberSaveable { mutableStateOf("") }
     val muscles = remember(data.exercises) { (data.exercises.map { it.muscle } + "Другое").distinct().sorted() }
     val equipment = remember(data.exercises) { (data.exercises.map { it.equipment } + "Другое").distinct().sorted() }
-    val results = remember(data.exercises, query, muscle, gear, favorites) {
-        data.exercises.filter {
-            it.name.normalized().contains(query.normalized()) && (!favorites || it.favorite) &&
-                (muscle.isEmpty() || it.muscle == muscle) && (gear.isEmpty() || it.equipment == gear)
-        }.sortedBy { it.name }
-    }
+    val results = (state as? SearchResult.Matches)?.takeIf { it.filter == filter }?.items
     LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
@@ -46,21 +40,28 @@ internal fun Catalog(
             }
             Heading(if (pick) "Добавить упражнение" else "Упражнения")
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().textInput().testTag("search"),
+            OutlinedTextField(query, { search.edit(filter.copy(query = it)) },
+                Modifier.fillMaxWidth().textInput().testTag("search"),
                 label = { Text("Поиск по названию") }, singleLine = true,
-                trailingIcon = { if (query.isNotEmpty()) TextButton({ query = "" }) { Text("Сброс") } })
+                trailingIcon = {
+                    if (query.isNotEmpty()) TextButton({ search.edit(filter.copy(query = "")) }) { Text("Сброс") }
+                })
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(favorites, { favorites = !favorites }, { Text("★ Избранное") })
-                Choice("Мышцы", muscle, muscles) { muscle = it }
-                Choice("Инвентарь", gear, equipment) { gear = it }
+                FilterChip(favorites, { search.edit(filter.copy(favorites = !favorites)) }, { Text("★ Избранное") })
+                Choice("Мышцы", muscle, muscles) { search.edit(filter.copy(muscle = it)) }
+                Choice("Инвентарь", gear, equipment) { search.edit(filter.copy(gear = it)) }
             }
-            Hint("Найдено: ${results.size}")
+            when {
+                state is SearchResult.Error -> TextButton(search::retry) { Text("Ошибка поиска. Повторить") }
+                results == null -> Hint("Поиск…")
+                else -> Hint("Найдено: ${results.size}")
+            }
         }
-        if (results.isEmpty()) item {
+        if (results != null && results.isEmpty()) item {
             Text("Попробуйте другое название или измените фильтры.")
-            TextButton({ query = ""; muscle = ""; gear = ""; favorites = false }) { Text("Сбросить фильтры") }
+            TextButton({ search.edit(SearchFilter()) }) { Text("Сбросить фильтры") }
         }
-        items(results, key = { it.id }) { exercise ->
+        items(results.orEmpty(), key = { it.id }) { exercise ->
             Card(onClick = { if (pick) add(exercise) else detail = exercise.id },
                 modifier = Modifier.fillMaxWidth().testTag("exercise/${exercise.id}"),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
@@ -106,7 +107,7 @@ internal fun Catalog(
                     save(item)
                     creating = false
                     if (pick) add(item)
-                    else { query = item.name; muscle = ""; gear = ""; favorites = false }
+                    else search.edit(SearchFilter(query = item.name))
                 }, Modifier.testTag("createExercise"), enabled = name.isNotBlank() && !exists) {
                     Text(if (pick) "Создать и добавить" else "Создать")
                 }

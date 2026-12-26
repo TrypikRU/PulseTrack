@@ -5,6 +5,7 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
+import kotlin.math.roundToLong
 
 internal val shortDate = DateTimeFormatter.ofPattern("d MMM", Locale.forLanguageTag("ru"))
 internal fun LocalDate.monday(): LocalDate = with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -30,27 +31,35 @@ internal data class Totals(
 
 internal fun List<Totals>.total() = fold(Totals(), Totals::plus)
 
-internal fun dailyTotals(history: List<Workout>, zone: ZoneId, exercise: String = ""): Map<LocalDate, Totals> {
+internal fun dailyTotals(history: List<Workout>, zone: ZoneId, exercise: String = ""): Map<LocalDate, Totals> =
+    dailyTotals(history, zone, exercise, Long.MIN_VALUE..Long.MAX_VALUE) {}
+
+internal fun dailyTotals(
+    history: List<Workout>, zone: ZoneId, exercise: String, starts: LongRange, checkActive: () -> Unit,
+): Map<LocalDate, Totals> {
     val days = mutableMapOf<LocalDate, Totals>()
-    for (workout in history) {
-        val start = workout.startedAt ?: continue
-        val end = workout.finishedAt ?: continue
-        val day = Instant.ofEpochMilli(start).atZone(zone).toLocalDate()
+    for ((_, _, lifts, startedAt, finishedAt) in history) {
+        checkActive()
+        if (startedAt == null || startedAt !in starts || finishedAt == null) continue
+        val day = Instant.ofEpochMilli(startedAt).atZone(zone).toLocalDate()
         var count = 0
-        var reps = 0L
+        var totalReps = 0L
         var load = 0L
         var peak = 0.0
-        for (lift in workout.lifts) {
-            if (exercise.isNotEmpty() && lift.exerciseId != exercise) continue
-            for (set in lift.sets) if (set.done) {
+        for ((_, exerciseId, _, sets) in lifts) {
+            checkActive()
+            if (exercise.isNotEmpty() && exerciseId != exercise) continue
+            for ((_, reps, kg, done) in sets) {
+                checkActive()
+                if (!done) continue
                 count++
-                reps += set.reps
-                load += Math.round(set.kg * 100) * set.reps
-                peak = maxOf(peak, set.kg)
+                totalReps += reps
+                load += (kg * 100).roundToLong() * reps
+                peak = maxOf(peak, kg)
             }
         }
         if (count > 0) days[day] = days.getOrDefault(day, Totals()) +
-            Totals(1, (end - start).coerceAtLeast(0) / 1000, count, reps, load, peak)
+            Totals(1, (finishedAt - startedAt).coerceAtLeast(0) / 1000, count, totalReps, load, peak)
     }
     return days
 }

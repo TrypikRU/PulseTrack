@@ -1,6 +1,5 @@
 package com.example.pulsetrack.workout.ui
 
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.horizontalScroll
@@ -21,12 +20,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.pulsetrack.charts.*
 import com.example.pulsetrack.workout.*
 import java.time.*
 import kotlin.math.*
 
-private enum class Metric(val title: String, val unit: String, val value: (Totals) -> Double) {
+internal enum class Metric(val title: String, val unit: String, val value: (Totals) -> Double) {
     Volume("Объём", "кг", { it.kg }),
     Weight("Макс. вес", "кг", { it.peak }),
     Reps("Повторения", "повт.", { it.reps.toDouble() }),
@@ -51,21 +52,25 @@ internal fun Statistics(data: TrainingData, today: LocalDate, modifier: Modifier
 }
 
 @Composable
-private fun Trends(data: TrainingData, today: LocalDate) {
+private fun Trends(data: TrainingData, today: LocalDate, model: AnalyticsViewModel = viewModel()) {
     var period by rememberSaveable { mutableStateOf(PeriodUnit.Month) }
     var offset by rememberSaveable { mutableIntStateOf(0) }
     var metric by rememberSaveable { mutableStateOf(Metric.Volume) }
     var compare by rememberSaveable { mutableStateOf(false) }
     var exercise by rememberSaveable { mutableStateOf("") }
     val zone = ZoneId.systemDefault()
-    val days = remember(data.history, zone, exercise) { dailyTotals(data.history, zone, exercise) }
     val first = period.move(period.first(today), offset)
-    val next = period.move(first, 1)
-    val prior = period.move(first, -1)
-    val values = remember(days, first, period) { days.series(first, next) }
-    val previous = remember(days, first, period) { days.series(prior, first) }
-    val total = remember(values) { values.total() }
-    val before = remember(previous) { previous.total() }
+    var attempt by remember { mutableIntStateOf(0) }
+    val request = remember(data.history, zone, exercise, period, first, attempt) {
+        AnalyticsRequest(data.history, zone, exercise, period, first)
+    }
+    DisposableEffect(model, request) {
+        model.submit(request)
+        onDispose { model.submit(null) }
+    }
+    val state by model.state.collectAsStateWithLifecycle()
+    val next = request.next
+    val prior = request.prior
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -94,20 +99,38 @@ private fun Trends(data: TrainingData, today: LocalDate) {
             }
         }
         Card(Modifier.fillMaxWidth(), colors = panelColors()) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) content@{
                 Text(metric.title, style = MaterialTheme.typography.titleMedium)
-                Text("${weightText(metric.value(total))} ${metric.unit}", style = MaterialTheme.typography.headlineLarge)
-                Difference(metric.value(total), metric.value(before), metric.unit, "к предыдущему периоду")
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Сравнить периоды", Modifier.weight(1f))
-                    Switch(compare, { compare = it }, Modifier.testTag("compare"))
+                val result = state
+                if (result is AnalyticsState.Failed && result.request === request) {
+                    AnalyticsError("Не удалось рассчитать статистику.") { attempt++ }
+                    return@content
                 }
-                if (compare) Text("Пунктир  ·  ${prior.format(shortDate)} — ${first.minusDays(1).format(shortDate)}   " +
-                    "${weightText(metric.value(before))} ${metric.unit}", color = MaterialTheme.colorScheme.secondary,
-                    style = MaterialTheme.typography.labelLarge)
+                if (result !is AnalyticsState.Ready || result.request !== request) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth().semantics {
+                        contentDescription = "Расчёт статистики"
+                    })
+                    return@content
+                }
+                val total = result.current.total
+                val previous = result.previous
+                Text("${weightText(metric.value(total))} ${metric.unit}", style = MaterialTheme.typography.headlineLarge)
+                if (previous == null) {
+                    AnalyticsError("Не удалось рассчитать предыдущий период.") { attempt++ }
+                } else {
+                    val before = previous.total
+                    Difference(metric.value(total), metric.value(before), metric.unit, "к предыдущему периоду")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Сравнить периоды", Modifier.weight(1f))
+                        Switch(compare, { compare = it }, Modifier.testTag("compare"))
+                    }
+                    if (compare) Text("Пунктир  ·  ${prior.format(shortDate)} — ${first.minusDays(1).format(shortDate)}   " +
+                        "${weightText(metric.value(before))} ${metric.unit}", color = MaterialTheme.colorScheme.secondary,
+                        style = MaterialTheme.typography.labelLarge)
+                }
                 key(first, period, metric, exercise, compare) {
-                    val current = remember(values) { values.map(metric.value) }
-                    val priorSeries = remember(previous) { if (compare) previous.map(metric.value) else emptyList() }
+                    val current = result.current.series.getValue(metric)
+                    val priorSeries = if (compare) previous?.series?.get(metric).orEmpty() else emptyList()
                     TrendPlot(first, current, priorSeries, metric)
                 }
                 if (total.sessions == 0) Hint("В этом периоде нет завершённых тренировок по выбранному фильтру.")
@@ -115,6 +138,12 @@ private fun Trends(data: TrainingData, today: LocalDate) {
         }
         Hint("Коснитесь точки для просмотра. Сведите или разведите пальцы для масштаба, затем сдвигайте график. Для диапазона выберите две даты.")
     }
+}
+
+@Composable
+private fun AnalyticsError(message: String, retry: () -> Unit) {
+    Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
+    TextButton(onClick = retry, modifier = Modifier.testTag("analyticsRetry")) { Text("Повторить") }
 }
 
 @Composable

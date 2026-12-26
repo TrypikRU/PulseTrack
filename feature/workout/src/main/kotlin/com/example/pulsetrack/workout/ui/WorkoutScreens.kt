@@ -13,6 +13,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.pulsetrack.workout.*
 import java.time.Instant
 import java.time.ZoneId
@@ -26,12 +28,23 @@ private enum class Prompt { Finish, Discard, Template, Delete }
 fun WorkoutScreen(vm: WorkoutViewModel, modifier: Modifier = Modifier) {
     val data by vm.data.collectAsStateWithLifecycle()
     val failed by vm.failed.collectAsStateWithLifecycle()
+    val status by vm.saveStatus.collectAsStateWithLifecycle()
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val snapshot = data
         when {
             failed -> Button(vm::load, Modifier.align(Alignment.Center)) { Text("Повторить загрузку") }
-            snapshot == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-            else -> Box(Modifier.widthIn(max = 600.dp).fillMaxSize()) { TrainingPages(snapshot, vm) }
+            snapshot == null || status == SaveStatus.Closing -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+            else -> Column(Modifier.widthIn(max = 600.dp).fillMaxSize()) {
+                if (status == SaveStatus.Unsaved) {
+                    Surface(color = MaterialTheme.colorScheme.errorContainer) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Тренировка не сохранена", Modifier.weight(1f))
+                            TextButton(vm::retrySave) { Text("Повторить") }
+                        }
+                    }
+                }
+                TrainingPages(snapshot, vm)
+            }
         }
     }
 }
@@ -53,7 +66,9 @@ private fun TrainingPages(data: TrainingData, vm: WorkoutViewModel) {
             { prompt = Prompt.Discard }, ::back, data.history
         )
         Page.Catalog, Page.Pick -> Catalog(
-            data, page == Page.Pick, vm::saveExercise, ::back
+            data, page == Page.Pick,
+            viewModel(key = "catalog-$page") { CatalogSearch(createSavedStateHandle(), vm.data) },
+            vm::saveExercise, ::back
         ) { vm.add(it); page = Page.Editor }
         Page.Details if details != null -> Summary(
             details, data, ::back, { vm.create(details); page = Page.Editor },

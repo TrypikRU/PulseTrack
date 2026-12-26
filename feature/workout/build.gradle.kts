@@ -20,6 +20,8 @@ dependencies {
     implementation(project(":core:workout"))
     implementation(project(":core:charts"))
     testImplementation(libs.junit)
+    testImplementation(libs.coroutines.test)
+    implementation(libs.coroutines.android)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3)
     implementation(libs.activity.compose)

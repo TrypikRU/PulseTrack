@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.map
 
 class RoomWorkoutStore(private val db: WorkoutDatabase) : WorkoutStore {
     private val dao = db.workoutDao()
+    private val outbox = db.syncDao()
 
     // Все четыре таблицы читаем одним снимком, включая переход тренировки в историю.
     override val data: Flow<TrainingData> = db.invalidationTracker
@@ -16,7 +17,10 @@ class RoomWorkoutStore(private val db: WorkoutDatabase) : WorkoutStore {
 
     override suspend fun seed() = dao.seed(exerciseCatalog.map { it.toRow() })
 
-    override suspend fun saveExercise(exercise: Exercise) = dao.saveExercise(exercise.toRow())
+    override suspend fun saveExercise(exercise: Exercise) = db.withTransaction {
+        dao.saveExercise(exercise.toRow())
+        outbox.enqueue("exercise", exercise.id, syncJson.encodeToString(exercise))
+    }
 
     override suspend fun saveCurrent(workout: Workout) = db.withTransaction {
         dao.discardCurrent()
@@ -26,19 +30,24 @@ class RoomWorkoutStore(private val db: WorkoutDatabase) : WorkoutStore {
     override suspend fun discardCurrent() = dao.discardCurrent()
 
     override suspend fun saveTemplate(workout: Workout) = db.withTransaction {
-        dao.deleteTemplate(workout.id)
+        dao.deleteWorkout(workout.id, WorkoutKind.TEMPLATE)
         insert(workout, WorkoutKind.TEMPLATE)
+        outbox.enqueue("template", workout.id, syncJson.encodeToString(workout))
     }
 
-    override suspend fun deleteTemplate(id: String) = dao.deleteTemplate(id)
+    override suspend fun deleteTemplate(id: String) = db.withTransaction {
+        dao.deleteWorkout(id, WorkoutKind.TEMPLATE)
+        outbox.enqueue("template", id, null)
+    }
 
     override suspend fun finish(workout: Workout) = db.withTransaction {
         requireNotNull(workout.finishedAt)
         dao.discardCurrent()
         insert(workout, WorkoutKind.HISTORY)
+        outbox.enqueue("workout", workout.id, syncJson.encodeToString(workout))
     }
 
-    private suspend fun insert(workout: Workout, kind: WorkoutKind) {
+    internal suspend fun insert(workout: Workout, kind: WorkoutKind) {
         dao.insertWorkout(
             WorkoutRow(
                 workout.id, kind, workout.name, workout.startedAt, workout.finishedAt,
@@ -55,7 +64,7 @@ class RoomWorkoutStore(private val db: WorkoutDatabase) : WorkoutStore {
         })
     }
 
-    private suspend fun readData(): TrainingData {
+    internal suspend fun readData(): TrainingData {
         val sets = dao.sets().groupBy({ it.liftId }) { LiftSet(it.id, it.reps, it.kg, it.done) }
         val lifts = dao.lifts().groupBy({ it.workoutId }) {
             Lift(it.id, it.exerciseId, it.restSeconds, sets[it.id].orEmpty())
@@ -75,6 +84,6 @@ class RoomWorkoutStore(private val db: WorkoutDatabase) : WorkoutStore {
             history = workouts[WorkoutKind.HISTORY].orEmpty(),
         )
     }
-
-    private fun Exercise.toRow() = ExerciseRow(id, name, muscle, equipment, favorite, custom)
 }
+
+internal fun Exercise.toRow() = ExerciseRow(id, name, muscle, equipment, favorite, custom)

@@ -32,7 +32,7 @@ class AnalyticsTest {
             advanceEventTime(350)
             click(Offset(width * .91f, centerY))
         }
-        node("pointInfo").assertTextContains("—", substring = true)
+        node("pointInfo").assert(hasAnyDescendant(hasText("—", substring = true)))
         node("calendar").performClick()
         node("calendarWeek").performClick()
         node("calendarDay-${LocalDate.now()}").assertIsSelected()

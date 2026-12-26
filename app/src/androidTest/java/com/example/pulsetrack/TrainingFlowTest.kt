@@ -122,11 +122,12 @@ class TrainingFlowTest {
         click("tab/workouts")
         click("catalog")
         click("newExercise")
-        node("exerciseName").performTextReplacement("Тяга с резинкой")
+        val name = "Тяга с резинкой"
+        node("exerciseName").performTextReplacement(name)
         click("createExercise")
         val item = runBlocking {
-            withTimeout(8.seconds) { store.data.first { data -> data.exercises.any { it.custom } } }
-        }.exercises.first { it.custom }
+            withTimeout(8.seconds) { store.data.first { data -> data.exercises.any { it.custom && it.name == name } } }
+        }.exercises.single { it.custom && it.name == name }
         click("favorite/${item.id}")
         compose.onNodeWithText("★ Избранное").performClick()
         node("exercise/${item.id}").performClick()

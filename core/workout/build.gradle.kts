@@ -1,4 +1,5 @@
 plugins {
+    alias(libs.plugins.serialization)
     alias(libs.plugins.android.library)
     alias(libs.plugins.ksp)
 }
@@ -20,6 +21,7 @@ ksp {
 }
 
 dependencies {
+    implementation(libs.serialization.json)
     api(libs.room.runtime)
     ksp(libs.room.compiler)
     testImplementation(libs.junit)

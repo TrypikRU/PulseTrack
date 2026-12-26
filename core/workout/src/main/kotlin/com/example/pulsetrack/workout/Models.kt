@@ -4,9 +4,11 @@ import java.util.UUID
 import java.util.Locale
 import java.math.BigDecimal
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.Serializable
 
 private fun newId() = UUID.randomUUID().toString()
 
+@Serializable
 data class Exercise(
     val id: String = newId(),
     val name: String,
@@ -16,6 +18,7 @@ data class Exercise(
     val custom: Boolean = false,
 )
 
+@Serializable
 data class LiftSet(
     val id: String = newId(),
     val reps: Int = 10,
@@ -23,6 +26,7 @@ data class LiftSet(
     val done: Boolean = false,
 )
 
+@Serializable
 data class Lift(
     val id: String = newId(),
     val exerciseId: String,
@@ -30,6 +34,7 @@ data class Lift(
     val sets: List<LiftSet> = listOf(LiftSet()),
 )
 
+@Serializable
 data class Workout(
     val id: String = newId(),
     val name: String,

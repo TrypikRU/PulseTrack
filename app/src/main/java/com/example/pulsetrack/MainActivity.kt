@@ -18,6 +18,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.pulsetrack.home.Section
 import com.example.pulsetrack.workout.WorkoutStore
+import com.example.pulsetrack.sync.SyncEngine
 import com.example.pulsetrack.workout.ui.TrainingOverview
 import com.example.pulsetrack.workout.ui.ProfileSettings
 import com.example.pulsetrack.workout.ui.KeyboardDismissal
@@ -41,19 +42,20 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var navigation: AppNavigation
 
     @Inject lateinit var store: WorkoutStore
+    @Inject lateinit var sync: SyncEngine
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             val training = viewModel { WorkoutViewModel(store) }
-            PulseTrackTheme { KeyboardDismissal { PulseTrackApp(navigation, training) } }
+            PulseTrackTheme { KeyboardDismissal { PulseTrackApp(navigation, training, sync) } }
         }
     }
 }
 
 @Composable
-private fun PulseTrackApp(navigation: AppNavigation, training: WorkoutViewModel) {
+private fun PulseTrackApp(navigation: AppNavigation, training: WorkoutViewModel, sync: SyncEngine) {
     val controller = rememberNavController()
     val entry by controller.currentBackStackEntryAsState()
     val start = navigation.route(navigation.start)
@@ -104,7 +106,9 @@ private fun PulseTrackApp(navigation: AppNavigation, training: WorkoutViewModel)
                     val snapshot = data
                     when {
                         tab == Section.Workouts -> WorkoutScreen(training, modifier)
-                        tab == Section.Settings -> ProfileSettings(modifier)
+                        tab == Section.Settings -> ProfileSettings(modifier) {
+                            SyncPanel(sync, snapshot?.exercises.orEmpty().associate { it.id to it.name })
+                        }
                         snapshot != null -> TrainingOverview(snapshot, tab == Section.Statistics, modifier) {
                             select(navigation.route(Section.Workouts))
                         }

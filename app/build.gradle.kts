@@ -23,6 +23,7 @@ android {
         buildTypes.getByName("debug") { applicationIdSuffix = ".uitest" }
     }
     buildFeatures { compose = true }
+    sourceSets.getByName("androidTest").assets.directories.add("../core/workout/schemas")
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -30,6 +31,9 @@ android {
 }
 
 dependencies {
+    implementation(project(":core:sync"))
+    implementation(libs.work.runtime)
+    implementation(libs.coroutines.android)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3)
     implementation(project(":core:designsystem"))

@@ -11,6 +11,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Entity(tableName = "exercises")
 internal data class ExerciseRow(
@@ -107,8 +109,8 @@ internal interface WorkoutDao {
     @Query("DELETE FROM workouts WHERE kind = 'CURRENT'")
     suspend fun discardCurrent()
 
-    @Query("DELETE FROM workouts WHERE kind = 'TEMPLATE' AND id = :id")
-    suspend fun deleteTemplate(id: String)
+    @Query("DELETE FROM workouts WHERE id = :id AND kind = :kind")
+    suspend fun deleteWorkout(id: String, kind: WorkoutKind)
 
     @Insert
     suspend fun insertWorkout(row: WorkoutRow)
@@ -121,10 +123,32 @@ internal interface WorkoutDao {
 }
 
 @Database(
-    entities = [ExerciseRow::class, WorkoutRow::class, LiftRow::class, SetRow::class],
-    version = 1,
+    entities = [
+        ExerciseRow::class, WorkoutRow::class, LiftRow::class, SetRow::class,
+        SyncOperation::class, SyncMetadata::class,
+    ],
+    version = 2,
     exportSchema = true,
 )
 abstract class WorkoutDatabase : RoomDatabase() {
     internal abstract fun workoutDao(): WorkoutDao
+    internal abstract fun syncDao(): SyncDao
+
+    companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE sync_operations (
+                        kind TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL,
+                        dirty INTEGER NOT NULL, payload TEXT, operationId TEXT, sentPayload TEXT,
+                        conflicted INTEGER NOT NULL, remote TEXT, PRIMARY KEY(kind, id))""",
+                )
+                db.execSQL(
+                    """CREATE TABLE sync_metadata (
+                        id INTEGER NOT NULL PRIMARY KEY, accountId TEXT, cursor INTEGER NOT NULL,
+                        lastSuccess INTEGER, revision INTEGER NOT NULL)""",
+                )
+            }
+        }
+    }
 }

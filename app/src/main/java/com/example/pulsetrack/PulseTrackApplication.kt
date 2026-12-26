@@ -2,6 +2,17 @@ package com.example.pulsetrack
 
 import android.app.Application
 import dagger.hilt.android.HiltAndroidApp
+import com.example.pulsetrack.sync.SyncEngine
+import com.example.pulsetrack.workout.WorkoutStore
+import javax.inject.Inject
 
 @HiltAndroidApp
-class PulseTrackApplication : Application()
+class PulseTrackApplication : Application() {
+    @Inject lateinit var engine: SyncEngine
+    @Inject lateinit var workouts: WorkoutStore
+
+    override fun onCreate() {
+        super.onCreate()
+        observeSync(this, engine)
+    }
+}

@@ -25,7 +25,7 @@ fun KeyboardDismissal(content: @Composable () -> Unit) {
 }
 
 // A field marks its hit during the initial pass, before the window observes it.
-internal fun Modifier.textInput(): Modifier = composed {
+fun Modifier.textInput(): Modifier = composed {
     val field = LocalFieldTouch.current
     pointerInput(field) {
         awaitEachGesture {

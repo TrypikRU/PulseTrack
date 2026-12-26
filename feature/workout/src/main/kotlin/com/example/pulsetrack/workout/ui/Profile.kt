@@ -28,7 +28,7 @@ internal fun profile(): Profile {
 }
 
 @Composable
-fun ProfileSettings(modifier: Modifier) {
+fun ProfileSettings(modifier: Modifier, syncPanel: @Composable () -> Unit = {}) {
     val initial = profile()
     var previous by remember { mutableStateOf(initial) }
     val prefs = LocalContext.current.preferences()
@@ -70,6 +70,7 @@ fun ProfileSettings(modifier: Modifier) {
             HorizontalDivider()
             Heading("Системная тема")
             Hint("Цветовая схема меняется вместе с настройками телефона.")
+            syncPanel()
         }
     }
 }

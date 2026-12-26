@@ -9,6 +9,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.pulsetrack.home.Section
+import com.example.pulsetrack.workout.WorkoutStore
+import com.example.pulsetrack.workout.ui.TrainingOverview
+import com.example.pulsetrack.workout.ui.WorkoutScreen
+import com.example.pulsetrack.workout.ui.WorkoutViewModel
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -25,21 +34,37 @@ import javax.inject.Inject
 class MainActivity : ComponentActivity() {
     @Inject lateinit var navigation: AppNavigation
 
+    @Inject lateinit var store: WorkoutStore
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            PulseTrackTheme { PulseTrackApp(navigation) }
+            val training = viewModel { WorkoutViewModel(store) }
+            PulseTrackTheme { PulseTrackApp(navigation, training) }
         }
     }
 }
 
 @Composable
-private fun PulseTrackApp(navigation: AppNavigation) {
+private fun PulseTrackApp(navigation: AppNavigation, training: WorkoutViewModel) {
     val controller = rememberNavController()
     val entry by controller.currentBackStackEntryAsState()
     val start = navigation.route(navigation.start)
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(training) {
+        training.messages.collect { snackbar.showSnackbar(it) }
+    }
+    fun select(route: String) {
+        if (controller.currentDestination?.route == route) return
+        controller.navigate(route) {
+            popUpTo(start) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             NavigationBar {
                 navigation.tabs.forEach { tab ->
@@ -48,13 +73,7 @@ private fun PulseTrackApp(navigation: AppNavigation) {
                     NavigationBarItem(
                         modifier = Modifier.testTag("tab/$route"),
                         selected = selected,
-                        onClick = {
-                            if (!selected) controller.navigate(route) {
-                                popUpTo(start) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
+                        onClick = { select(route) },
                         icon = { Icon(tab.icon, contentDescription = null) },
                         label = { Text(tab.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     )
@@ -70,7 +89,19 @@ private fun PulseTrackApp(navigation: AppNavigation) {
             navigation.tabs.forEach { tab ->
                 val route = navigation.route(tab)
                 composable(route) {
-                    SectionScreen(tab, Modifier.testTag("screen/$route"))
+                    val modifier = Modifier.testTag("screen/$route")
+                    val data by training.data.collectAsStateWithLifecycle()
+                    val snapshot = data
+                    when {
+                        tab == Section.Workouts -> WorkoutScreen(training, modifier)
+                        snapshot != null && (
+                            tab == Section.Overview && snapshot.current != null ||
+                            tab != Section.Settings && snapshot.history.isNotEmpty()
+                        ) -> TrainingOverview(snapshot, tab == Section.Statistics, modifier) {
+                            select(navigation.route(Section.Workouts))
+                        }
+                        else -> SectionScreen(tab, modifier)
+                    }
                 }
             }
         }

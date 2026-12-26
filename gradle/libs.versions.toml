@@ -1,4 +1,6 @@
 [versions]
+room = "2.8.5"
+lifecycle = "2.11.1"
 agp = "9.5.3"
 # Hilt 2.61 supports Kotlin metadata through 2.4.
 kotlin = "2.4.21"
@@ -15,7 +17,11 @@ hilt-android = { module = "com.google.dagger:hilt-android", version.ref = "hilt"
 hilt-compiler = { module = "com.google.dagger:hilt-compiler", version.ref = "hilt" }
 junit = "junit:junit:4.13.2"
 espresso-core = "androidx.test.espresso:espresso-core:3.7.0"
-lifecycle-runtime = "androidx.lifecycle:lifecycle-runtime:2.11.1"
+lifecycle-runtime = { module = "androidx.lifecycle:lifecycle-runtime", version.ref = "lifecycle" }
+lifecycle-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
+lifecycle-viewmodel = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
+room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
+room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
 test-runner = "androidx.test:runner:1.7.0"
 
 [plugins]

@@ -3,6 +3,7 @@ package com.example.pulsetrack
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import org.junit.Rule
@@ -12,6 +13,9 @@ class NavigationTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     private fun checkSection(route: String) {
+        compose.waitUntil(8000) {
+            compose.onAllNodesWithTag("screen/$route").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+        }
         compose.onNodeWithTag("tab/$route").assertIsSelected()
         compose.onNodeWithTag("screen/$route").assertIsDisplayed()
     }

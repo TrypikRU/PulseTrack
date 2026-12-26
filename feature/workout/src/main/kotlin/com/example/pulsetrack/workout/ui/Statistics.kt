@@ -1,0 +1,249 @@
+package com.example.pulsetrack.workout.ui
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.pulsetrack.charts.*
+import com.example.pulsetrack.workout.*
+import java.time.*
+import kotlin.math.*
+
+private enum class Metric(val title: String, val unit: String, val value: (Totals) -> Double) {
+    Volume("Объём", "кг", { it.kg }),
+    Weight("Макс. вес", "кг", { it.peak }),
+    Reps("Повторения", "повт.", { it.reps.toDouble() }),
+    Frequency("Тренировки", "трен.", { it.sessions.toDouble() })
+}
+
+@Composable
+internal fun Statistics(data: TrainingData, today: LocalDate, modifier: Modifier) {
+    var calendar by rememberSaveable { mutableStateOf(false) }
+    val holder = rememberSaveableStateHolder()
+    Column(modifier.padding(horizontal = 16.dp)) {
+        Text("Статистика", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.headlineLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(!calendar, { calendar = false }, { Text("Графики") }, Modifier.testTag("charts"))
+            FilterChip(calendar, { calendar = true }, { Text("Календарь") }, Modifier.testTag("calendar"))
+        }
+        holder.SaveableStateProvider(if (calendar) "days" else "plots") {
+            if (calendar) ActivityCalendar(data, Modifier.fillMaxSize())
+            else Trends(data, today)
+        }
+    }
+}
+
+@Composable
+private fun Trends(data: TrainingData, today: LocalDate) {
+    var period by rememberSaveable { mutableStateOf(PeriodUnit.Month) }
+    var offset by rememberSaveable { mutableIntStateOf(0) }
+    var metric by rememberSaveable { mutableStateOf(Metric.Volume) }
+    var compare by rememberSaveable { mutableStateOf(false) }
+    var exercise by rememberSaveable { mutableStateOf("") }
+    val zone = ZoneId.systemDefault()
+    val days = remember(data.history, zone, exercise) { dailyTotals(data.history, zone, exercise) }
+    val first = period.move(period.first(today), offset)
+    val next = period.move(first, 1)
+    val prior = period.move(first, -1)
+    val values = remember(days, first, period) { days.series(first, next) }
+    val previous = remember(days, first, period) { days.series(prior, first) }
+    val total = remember(values) { values.total() }
+    val before = remember(previous) { previous.total() }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            PeriodUnit.entries.forEach { unit ->
+                FilterChip(period == unit, { period = unit; offset = 0 }, { Text(unit.label) },
+                    Modifier.testTag("period/$unit"))
+            }
+        }
+        PeriodHeader("${first.format(shortDate)} — ${next.minusDays(1).format(shortDate)} ${next.minusDays(1).year}",
+            offset, { offset-- }, { offset++ }, { offset = 0 })
+        Box {
+            var menu by remember { mutableStateOf(false) }
+            OutlinedButton({ menu = true }, Modifier.fillMaxWidth().testTag("chartExercise")) {
+                Text((data.exercises.firstOrNull { it.id == exercise }?.name ?: "Все упражнения") + "  ▾")
+            }
+            DropdownMenu(menu, { menu = false }) {
+                DropdownMenuItem({ Text("Все упражнения") }, { exercise = ""; menu = false })
+                data.exercises.forEach { item ->
+                    DropdownMenuItem({ Text(item.name) }, { exercise = item.id; menu = false })
+                }
+            }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Metric.entries.forEach { option ->
+                FilterChip(metric == option, { metric = option }, { Text(option.title) }, Modifier.testTag("metric/$option"))
+            }
+        }
+        Card(Modifier.fillMaxWidth(), colors = panelColors()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(metric.title, style = MaterialTheme.typography.titleMedium)
+                Text("${weightText(metric.value(total))} ${metric.unit}", style = MaterialTheme.typography.headlineLarge)
+                Difference(metric.value(total), metric.value(before), metric.unit, "к предыдущему периоду")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Сравнить периоды", Modifier.weight(1f))
+                    Switch(compare, { compare = it }, Modifier.testTag("compare"))
+                }
+                if (compare) Text("Пунктир  ·  ${prior.format(shortDate)} — ${first.minusDays(1).format(shortDate)}   " +
+                    "${weightText(metric.value(before))} ${metric.unit}", color = MaterialTheme.colorScheme.secondary,
+                    style = MaterialTheme.typography.labelLarge)
+                key(first, period, metric, exercise, compare) {
+                    val current = remember(values) { values.map(metric.value) }
+                    val priorSeries = remember(previous) { if (compare) previous.map(metric.value) else emptyList() }
+                    TrendPlot(first, current, priorSeries, metric)
+                }
+                if (total.sessions == 0) Hint("В этом периоде нет завершённых тренировок по выбранному фильтру.")
+            }
+        }
+        Hint("Коснитесь точки для просмотра. Сведите или разведите пальцы для масштаба, затем сдвигайте график. Для диапазона выберите две даты.")
+    }
+}
+
+@Composable
+private fun TrendPlot(first: LocalDate, values: List<Double>, previous: List<Double>, metric: Metric) {
+    val last = values.lastIndex
+    var left by rememberSaveable { mutableDoubleStateOf(0.0) }
+    var right by rememberSaveable { mutableDoubleStateOf(last.toDouble()) }
+    val view = Viewport(left, right)
+    var selected by rememberSaveable { mutableIntStateOf(-1) }
+    var anchor by rememberSaveable { mutableIntStateOf(-1) }
+    var interval by rememberSaveable { mutableStateOf(false) }
+    val axis = remember(values, previous) {
+        axisFor(max(values.max(), previous.maxOrNull() ?: 0.0).coerceAtLeast(1.0),
+            metric == Metric.Reps || metric == Metric.Frequency)
+    }
+    val colors = MaterialTheme.colorScheme
+    val phase = reveal(values)
+    val currentView = { Viewport(left, right) }
+    val visible = floor(left).toInt()..ceil(right).toInt().coerceAtMost(last)
+    val points = remember(values, visible) { sampleIndices(values, visible, 220) }
+    val priorPoints = remember(previous, visible) {
+        sampleIndices(previous, visible.first..min(previous.lastIndex, visible.last), 220)
+    }
+    fun transform(anchorX: Float, dx: Float, factor: Float, width: Float) {
+        val updated = currentView().transform(anchorX, dx, factor, width, last)
+        left = updated.start
+        right = updated.end
+    }
+    fun label(index: Int) = first.plusDays(index.toLong()).format(shortDate)
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Column(Modifier.height(180.dp).padding(end = 4.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            for (line in axis.divisions downTo 0) Text(axis.label(line), style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant)
+        }
+        Column(Modifier.weight(1f)) {
+            Canvas(Modifier.fillMaxWidth().height(180.dp).padding(vertical = 8.dp).testTag("trendPlot")
+                .semantics { contentDescription = "График: ${metric.title}, ${label(visible.first)} — ${label(visible.last)}" }
+                .pointerInput(interval) {
+                    detectTapGestures { point ->
+                        val index = currentView().nearest(point.x, size.width.toFloat())
+                        if (interval && (anchor < 0 || selected != anchor)) anchor = index
+                        selected = index
+                    }
+                }
+                .pointerInput(last) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        var dx = 0f
+                        var dy = 0f
+                        var dragging = false
+                        do {
+                            val event = awaitPointerEvent()
+                            if (event.changes.any { it.isConsumed }) break
+                            val pan = event.calculatePan()
+                            dx += pan.x
+                            dy += pan.y
+                            if (!dragging && event.changes.size == 1 && abs(dy) > viewConfiguration.touchSlop &&
+                                abs(dy) > abs(dx)) break
+                            if (event.changes.size > 1 || abs(dx) > viewConfiguration.touchSlop) dragging = true
+                            if (dragging && event.changes.any { it.pressed }) {
+                                val center = event.calculateCentroid(useCurrent = false)
+                                if (center.isSpecified) transform(center.x, pan.x, event.calculateZoom(), size.width.toFloat())
+                                event.changes.forEach { it.consume() }
+                            }
+                        } while (event.changes.any { it.pressed })
+                    }
+                }) {
+                val w = size.width
+                val h = size.height
+                fun x(i: Int) = view.x(i.toDouble(), w)
+                fun y(value: Double) = axis.y(value * phase, h)
+                for (line in 0..axis.divisions) {
+                    val py = h * line / axis.divisions
+                    drawLine(colors.outlineVariant.copy(alpha = .55f), Offset(0f, py), Offset(w, py), 1.dp.toPx())
+                }
+                clipRect(-3.dp.toPx(), -4.dp.toPx(), w + 3.dp.toPx(), h + 4.dp.toPx()) {
+                    if (interval && anchor >= 0 && selected >= 0) {
+                        drawRect(colors.primary.copy(alpha = .12f), Offset(min(x(anchor), x(selected)), 0f),
+                            Size(abs(x(anchor) - x(selected)), h))
+                    }
+                    fun path(data: List<Double>, indices: List<Int>) = Path().apply {
+                        indices.forEachIndexed { order, i ->
+                            if (order == 0) moveTo(x(i), y(data[i])) else lineTo(x(i), y(data[i]))
+                        }
+                    }
+                    val line = path(values, points)
+                    val fill = Path().apply {
+                        addPath(line)
+                        lineTo(x(points.last()), h)
+                        lineTo(x(points.first()), h)
+                        close()
+                    }
+                    drawPath(fill, Brush.verticalGradient(listOf(colors.primary.copy(alpha = .26f), Color.Transparent)))
+                    drawPath(line, colors.primary, style = Stroke(2.5.dp.toPx(), join = StrokeJoin.Round))
+                    if (priorPoints.isNotEmpty()) drawPath(path(previous, priorPoints), colors.secondary,
+                        style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 9f))))
+                    if (right - left <= 15) for (i in points) drawCircle(colors.primary, 3.dp.toPx(), Offset(x(i), y(values[i])))
+                    if (selected >= 0) {
+                        drawLine(colors.primary, Offset(x(selected), 0f), Offset(x(selected), h), 1.dp.toPx())
+                        drawCircle(colors.primary, 6.dp.toPx(), Offset(x(selected), y(values[selected])))
+                        drawCircle(colors.surface, 3.dp.toPx(), Offset(x(selected), y(values[selected])))
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                listOf(ceil(left).toInt(), ((left + right) / 2).roundToInt(), floor(right).toInt()).distinct().forEach {
+                    Text(label(it), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+    if (selected >= 0) {
+        val start = if (interval && anchor >= 0) min(anchor, selected) else selected
+        val end = if (interval) max(anchor, selected) else selected
+        val detail = values.subList(start, end + 1)
+        val amount = if (metric == Metric.Weight) detail.max() else detail.sum()
+        Surface(Modifier.fillMaxWidth().testTag("pointInfo"), color = colors.primaryContainer, shape = MaterialTheme.shapes.medium) {
+            Text(label(start) + (if (end == start) "" else " — ${label(end)}") +
+                "    ·    ${weightText(round(amount * 100) / 100)} ${metric.unit}",
+                Modifier.padding(12.dp), fontWeight = FontWeight.SemiBold)
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        FilterChip(interval, { interval = !interval; anchor = -1; selected = -1 },
+            { Text("Диапазон") }, Modifier.testTag("interval"))
+        Spacer(Modifier.weight(1f))
+        IconButton({ transform(.5f, 0f, .5f, 1f) }, enabled = right - left < last) { Text("−") }
+        TextButton({ left = 0.0; right = last.toDouble(); selected = -1; anchor = -1 },
+            Modifier.testTag("resetZoom")) { Text("%.1f×".format(last / (right - left))) }
+        IconButton({ transform(.5f, 0f, 2f, 1f) }, Modifier.testTag("zoom"), enabled = right - left > 2) { Text("+") }
+    }
+}

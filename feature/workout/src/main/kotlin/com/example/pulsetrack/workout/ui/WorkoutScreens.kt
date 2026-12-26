@@ -46,16 +46,16 @@ private fun TrainingPages(data: TrainingData, vm: WorkoutViewModel) {
     val details = plan ?: data.history.find { it.id == selected }
     fun back() { page = if (page == Page.Pick) Page.Editor else Page.List }
     BackHandler(page != Page.List) { back() }
-    when {
-        page == Page.Editor && current != null -> WorkoutEditor(
+    when (page) {
+        Page.Editor if current != null -> WorkoutEditor(
             current, data.exercises, vm::change, vm::toggle, { page = Page.Pick },
             { prompt = Prompt.Template }, vm::start, { prompt = Prompt.Finish },
-            { prompt = Prompt.Discard }, ::back
+            { prompt = Prompt.Discard }, ::back, data.history
         )
-        page == Page.Catalog || page == Page.Pick -> Catalog(
+        Page.Catalog, Page.Pick -> Catalog(
             data, page == Page.Pick, vm::saveExercise, ::back
         ) { vm.add(it); page = Page.Editor }
-        page == Page.Details && details != null -> Summary(
+        Page.Details if details != null -> Summary(
             details, data, ::back, { vm.create(details); page = Page.Editor },
             { prompt = Prompt.Delete }
         )
@@ -75,7 +75,7 @@ private fun TrainingPages(data: TrainingData, vm: WorkoutViewModel) {
         Prompt.Template -> if (replace) "Обновить" else "Сохранить"
         else -> "Удалить"
     }
-    AlertDialog(
+    AlertDialog(modifier = Modifier.dismissKeyboardOnTap(),
         onDismissRequest = { prompt = null },
         title = { Text(when (ask) {
             Prompt.Finish -> "Завершить тренировку?"
@@ -88,7 +88,7 @@ private fun TrainingPages(data: TrainingData, vm: WorkoutViewModel) {
                 Prompt.Finish -> Text("Выполнено подходов: ${current?.completedSets} из ${current?.totalSets}. В объём войдут только выполненные.")
                 Prompt.Discard -> Text("Текущая запись будет удалена без сохранения в историю.")
                 Prompt.Delete -> Text("«${plan?.name}» исчезнет из шаблонов. История сохранится.")
-                Prompt.Template -> OutlinedTextField(title, { if (it.length <= 60) title = it },
+                Prompt.Template -> OutlinedTextField(title, { if (it.length <= 60) title = it }, Modifier.textInput(),
                     singleLine = true, supportingText = {
                         if (replace) Text("Шаблон с этим именем будет заменён.")
                     })

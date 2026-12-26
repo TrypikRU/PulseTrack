@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import com.example.pulsetrack.workout.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -16,12 +17,27 @@ class TrainingFlowTest {
 
     private fun node(tag: String): SemanticsNodeInteraction {
         compose.waitUntil(8000) {
-            compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithTag(tag).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
         }
         return compose.onNodeWithTag(tag)
     }
 
     private fun click(tag: String) { node(tag).performClick() }
+
+    @Test fun outsideTapClearsFieldInScreenAndDialog() {
+        click("tab/workouts")
+        click("catalog")
+        node("search").performTouchInput { click() }
+        node("search").assertIsFocused()
+        compose.onNodeWithText("Упражнения").performTouchInput { click() }
+        node("search").assertIsNotFocused()
+        node("search").performTouchInput { click() }
+        node("newExercise").performTouchInput { click() }
+        node("exerciseName").performTouchInput { click() }
+        node("exerciseName").assertIsFocused()
+        compose.onNodeWithText("Своё упражнение").performTouchInput { click() }
+        node("exerciseName").assertIsNotFocused()
+    }
 
     @Test fun planToHistory() {
         // Never create example workouts in the user's database.
@@ -41,6 +57,11 @@ class TrainingFlowTest {
         node("saveTemplate").performScrollTo().performClick()
         click("confirmWorkout")
         click("startWorkout")
+        node("swipeSet-0-0").performTouchInput { swipeRight() }
+        node("restProgress").assertIsDisplayed()
+        node("toggleSet-0-0").assertIsOn()
+        node("swipeSet-0-0").performTouchInput { swipeLeft() }
+        node("toggleSet-0-0").assertIsOff()
         click("toggleSet-0-0")
         node("skipRest").assertIsDisplayed()
         compose.activityRule.scenario.recreate()
@@ -49,7 +70,7 @@ class TrainingFlowTest {
         click("finishWorkout")
         click("confirmWorkout")
         val saved = runBlocking {
-            withTimeout(8000) { store.data.first { it.history.isNotEmpty() } }
+            withTimeout(8.seconds) { store.data.first { it.history.isNotEmpty() } }
         }
         assertNull(saved.current)
         assertEquals(340.0, saved.history.first().volumeKg, 0.001)
@@ -61,9 +82,18 @@ class TrainingFlowTest {
         node("workoutName").assertTextContains("Грудь")
         click("startWorkout")
         node("toggleSet-0-0").assertIsOff()
+        click("expandExercise-0")
+        click("addExercise")
+        node("search").performTextReplacement("Приседания")
+        click("exercise/squat")
+        val source = node("dragExercise-0")
+        val delta = node("dragExercise-1").fetchSemanticsNode().boundsInRoot.center.y -
+            source.fetchSemanticsNode().boundsInRoot.center.y
+        source.performTouchInput { swipe(center, center.copy(y = center.y + delta + 60f), 500) }
+        node("expandExercise-0").assertTextContains("Приседания", substring = true)
         click("toggleSet-0-0")
         runBlocking {
-            withTimeout(8000) { store.data.first { it.current?.completedSets == 1 } }
+            withTimeout(8.seconds) { store.data.first { it.current?.completedSets == 1 } }
         }
     }
 
@@ -76,7 +106,7 @@ class TrainingFlowTest {
         node("exerciseName").performTextReplacement("Тяга с резинкой")
         click("createExercise")
         val item = runBlocking {
-            withTimeout(8000) { store.data.first { data -> data.exercises.any { it.custom } } }
+            withTimeout(8.seconds) { store.data.first { data -> data.exercises.any { it.custom } } }
         }.exercises.first { it.custom }
         click("favorite/${item.id}")
         compose.onNodeWithText("★ Избранное").performClick()

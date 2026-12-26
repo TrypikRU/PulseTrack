@@ -1,9 +1,11 @@
 package com.example.pulsetrack.workout.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -19,6 +21,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.pulsetrack.workout.*
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 
 @Composable
@@ -33,89 +36,104 @@ internal fun WorkoutEditor(
     onFinish: () -> Unit,
     onDiscard: () -> Unit,
     onBack: () -> Unit,
+    history: List<Workout> = emptyList(),
 ) = key(workout.id) {
     val active = workout.startedAt != null
     val names = remember(exercises) { exercises.associate { it.id to it.name } }
+    val previous = remember(history) {
+        history.asSequence()
+            .filter { it.finishedAt != null }
+            .sortedByDescending { it.finishedAt }
+            .flatMap { it.lifts }.filter { lift -> lift.sets.any { it.done } }
+            .distinctBy { it.exerciseId }.associateBy { it.exerciseId }
+    }
+    val list = rememberLazyListState()
     Column(
         Modifier.widthIn(max = 600.dp).fillMaxSize().imePadding(),
     ) {
         EditorHeader(workout, onBack, onStart, onFinish) {
             onChange { it.copy(restUntil = null, restSetId = null) }
         }
-        LazyColumn(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item("name") {
-                OutlinedTextField(
-                    value = workout.name,
-                    onValueChange = { name ->
-                        if (name.length <= 60) onChange { it.copy(name = name) }
-                    },
-                    label = { Text("Название тренировки") },
-                    singleLine = true,
-                    isError = workout.name.isBlank(),
-                    modifier = Modifier.fillMaxWidth().testTag("workoutName"),
-                )
-            }
-            if (workout.lifts.isEmpty()) {
-                item("empty") {
-                    Text(
-                        "Добавьте упражнение из справочника, чтобы задать подходы, вес и отдых.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        ReorderArea(list, workout.lifts, names, onChange) { drag ->
+            LazyColumn(
+                state = list,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item("name") {
+                    OutlinedTextField(
+                        value = workout.name,
+                        onValueChange = { name ->
+                            if (name.length <= 60) onChange { it.copy(name = name) }
+                        },
+                        label = { Text("Название тренировки") },
+                        singleLine = true,
+                        isError = workout.name.isBlank(),
+                        modifier = Modifier.fillMaxWidth().textInput().testTag("workoutName"),
                     )
                 }
-            }
-            itemsIndexed(workout.lifts, key = { _, lift -> lift.id }) { index, lift ->
-                ExerciseCard(
-                    lift = lift,
-                    title = names[lift.exerciseId] ?: "Упражнение",
-                    index = index,
-                    last = index == workout.lifts.lastIndex,
-                    active = active,
-                    onToggle = onToggle,
-                    onEdit = { change ->
-                        onChange { current ->
-                            current.copy(lifts = current.lifts.map {
-                                if (it.id == lift.id) change(it) else it
-                            })
-                        }
-                    },
-                    onMove = { step ->
-                        onChange { current ->
-                            val lifts = current.lifts.toMutableList()
-                            val from = lifts.indexOfFirst { it.id == lift.id }
-                            if (from >= 0 && from + step in lifts.indices) {
-                                lifts.add(from + step, lifts.removeAt(from))
-                            }
-                            current.copy(lifts = lifts)
-                        }
-                    },
-                    onRemove = {
-                        onChange { current ->
-                            current.copy(lifts = current.lifts.filterNot { it.id == lift.id })
-                        }
-                    },
-                )
-            }
-            item("actions") {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    FilledTonalButton(
-                        onClick = onAddExercise,
-                        modifier = Modifier.fillMaxWidth().testTag("addExercise"),
-                    ) { Text("Добавить упражнение") }
-                    if (!active) {
-                        OutlinedButton(
-                            onClick = onSaveTemplate,
-                            enabled = workout.lifts.isNotEmpty() && workout.name.isNotBlank(),
-                            modifier = Modifier.fillMaxWidth().testTag("saveTemplate"),
-                        ) { Text("Сохранить как шаблон") }
-                    }
-                    TextButton(onClick = onDiscard) {
+                if (workout.lifts.isEmpty()) {
+                    item("empty") {
                         Text(
-                            if (active) "Отменить тренировку" else "Удалить план",
-                            color = MaterialTheme.colorScheme.error,
+                            "Добавьте упражнение из справочника, чтобы задать подходы, вес и отдых.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                }
+                itemsIndexed(workout.lifts, key = { _, lift -> lift.id }) { index, lift ->
+                    ExerciseCard(
+                        modifier = Modifier.animateItem(),
+                        drag = drag,
+                        previous = previous[lift.exerciseId],
+                        lift = lift,
+                        title = names[lift.exerciseId] ?: "Упражнение",
+                        index = index,
+                        last = index == workout.lifts.lastIndex,
+                        active = active,
+                        onToggle = onToggle,
+                        onEdit = { change ->
+                            onChange { current ->
+                                current.copy(lifts = current.lifts.map {
+                                    if (it.id == lift.id) change(it) else it
+                                })
+                            }
+                        },
+                        onMove = { step ->
+                            onChange { current ->
+                                val lifts = current.lifts.toMutableList()
+                                val from = lifts.indexOfFirst { it.id == lift.id }
+                                if (from >= 0 && from + step in lifts.indices) {
+                                    lifts.add(from + step, lifts.removeAt(from))
+                                }
+                                current.copy(lifts = lifts)
+                            }
+                        },
+                        onRemove = {
+                            onChange { current ->
+                                current.copy(lifts = current.lifts.filterNot { it.id == lift.id })
+                            }
+                        },
+                    )
+                }
+                item("actions") {
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        FilledTonalButton(
+                            onClick = onAddExercise,
+                            modifier = Modifier.fillMaxWidth().testTag("addExercise"),
+                        ) { Text("Добавить упражнение") }
+                        if (!active) {
+                            OutlinedButton(
+                                onClick = onSaveTemplate,
+                                enabled = workout.lifts.isNotEmpty() && workout.name.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth().testTag("saveTemplate"),
+                            ) { Text("Сохранить как шаблон") }
+                        }
+                        TextButton(onClick = onDiscard) {
+                            Text(
+                                if (active) "Отменить тренировку" else "Удалить план",
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
                     }
                 }
             }
@@ -135,7 +153,7 @@ private fun EditorHeader(
     val now by produceState(System.currentTimeMillis(), start, workout.restUntil) {
         while (start != null) {
             value = System.currentTimeMillis()
-            delay(1000)
+            delay(1.seconds)
         }
     }
     Row(
@@ -176,6 +194,10 @@ private fun EditorHeader(
                 Modifier.padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val seconds = workout.lifts.find { lift ->
+                    lift.sets.any { it.id == workout.restSetId }
+                }?.restSeconds ?: 0
+                RestProgress(rest, seconds, workout.restUntil)
                 Text(
                     "Отдых  " + durationText((rest + 999) / 1000),
                     Modifier.weight(1f),
@@ -191,6 +213,9 @@ private fun EditorHeader(
 
 @Composable
 private fun ExerciseCard(
+    modifier: Modifier,
+    drag: ExerciseDrag,
+    previous: Lift?,
     lift: Lift,
     title: String,
     index: Int,
@@ -205,12 +230,22 @@ private fun ExerciseCard(
     var editingRest by rememberSaveable { mutableStateOf(false) }
     var editingSet by rememberSaveable { mutableStateOf<String?>(null) }
     var removing by rememberSaveable { mutableStateOf(false) }
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+    var expanded by rememberSaveable { mutableStateOf(true) }
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        color = if (drag.target == lift.id) MaterialTheme.colorScheme.primaryContainer
+            else MaterialTheme.colorScheme.surfaceContainer,
+    ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (index > 0 || !last) DragHandle(drag, lift.id, index, title)
                 Text(
-                    "${index + 1}. $title",
-                    Modifier.weight(1f).semantics { heading() },
+                    "${index + 1}. $title  " + if (expanded) "▴" else "▾",
+                    Modifier.weight(1f).testTag("expandExercise-$index").semantics { heading() }
+                        .clickable(onClickLabel = if (expanded) "Свернуть" else "Раскрыть") {
+                            expanded = !expanded
+                        }.padding(vertical = 12.dp),
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Box {
@@ -247,61 +282,74 @@ private fun ExerciseCard(
                     }
                 }
             }
-            TextButton(
-                onClick = { editingRest = true },
-                modifier = Modifier.testTag("editRest-$index"),
-            ) {
-                Text(if (lift.restSeconds == 0) "Без отдыха" else "Отдых · ${lift.restSeconds} с")
-            }
-            lift.sets.forEachIndexed { position, set ->
-                key(set.id) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Row(
-                            Modifier.weight(1f).heightIn(min = 48.dp)
-                                .testTag("editSet-$index-$position")
-                                .clickable(onClickLabel = "Изменить подход") { editingSet = set.id },
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                "№${position + 1}",
-                                Modifier.padding(end = 12.dp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                            Text(
-                                "${set.reps} повт.  ×  ${weightText(set.kg)} кг",
-                                color = if (set.done) MaterialTheme.colorScheme.secondary
-                                    else MaterialTheme.colorScheme.primary,
-                                style = MaterialTheme.typography.titleSmall,
-                            )
-                        }
-                        if (active) {
-                            Checkbox(
-                                checked = set.done,
-                                onCheckedChange = { onToggle(set.id) },
-                                modifier = Modifier.testTag("toggleSet-$index-$position").semantics {
-                                    contentDescription = "$title, подход ${position + 1} выполнен"
-                                },
-                            )
+            AnimatedVisibility(visible = expanded) {
+                Column {
+                    previous?.let { lastLift ->
+                        Text(
+                            "В прошлый раз · " + lastLift.sets.filter { it.done }.joinToString(" · ") {
+                                "${it.reps} × ${weightText(it.kg)} кг"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(
+                        onClick = { editingRest = true },
+                        modifier = Modifier.testTag("editRest-$index"),
+                    ) {
+                        Text(if (lift.restSeconds == 0) "Без отдыха" else "Отдых · ${lift.restSeconds} с")
+                    }
+                    lift.sets.forEachIndexed { position, set ->
+                        key(set.id) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            SwipeSet(active, set.done, "swipeSet-$index-$position", { onToggle(set.id) }) {
+                                Row(
+                                    Modifier.weight(1f).heightIn(min = 48.dp)
+                                        .testTag("editSet-$index-$position")
+                                        .clickable(onClickLabel = "Изменить подход") { editingSet = set.id },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        "№${position + 1}",
+                                        Modifier.padding(end = 12.dp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                    Text(
+                                        "${set.reps} повт.  ×  ${weightText(set.kg)} кг",
+                                        color = if (set.done) MaterialTheme.colorScheme.secondary
+                                            else MaterialTheme.colorScheme.primary,
+                                        style = MaterialTheme.typography.titleSmall,
+                                    )
+                                }
+                                if (active) {
+                                    Checkbox(
+                                        checked = set.done,
+                                        onCheckedChange = { onToggle(set.id) },
+                                        modifier = Modifier.testTag("toggleSet-$index-$position").semantics {
+                                            contentDescription = "$title, подход ${position + 1} выполнен"
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
+                    TextButton(
+                        onClick = {
+                            onEdit { current ->
+                                val previous = current.sets.lastOrNull()
+                                val next = LiftSet(reps = previous?.reps ?: 10, kg = previous?.kg ?: 0.0)
+                                current.copy(sets = current.sets + next)
+                            }
+                        },
+                        modifier = Modifier.testTag("addSet-$index"),
+                    ) { Text("+ Подход") }
                 }
             }
-            TextButton(
-                onClick = {
-                    onEdit { current ->
-                        val previous = current.sets.lastOrNull()
-                        val next = LiftSet(reps = previous?.reps ?: 10, kg = previous?.kg ?: 0.0)
-                        current.copy(sets = current.sets + next)
-                    }
-                },
-                modifier = Modifier.testTag("addSet-$index"),
-            ) { Text("+ Подход") }
         }
     }
     if (removing) {
-        AlertDialog(
+        AlertDialog(modifier = Modifier.dismissKeyboardOnTap(),
             onDismissRequest = { removing = false },
             title = { Text("Удалить упражнение?") },
             text = { Text("Из тренировки будут удалены «$title» и все его подходы.") },
@@ -354,7 +402,7 @@ private fun SetDialog(
     val count = reps.toIntOrNull()?.takeIf { it in 1..999 }
     val weight = kg.takeIf(weightPattern::matches)?.replace(',', '.')?.toDoubleOrNull()
         ?.takeIf { it in 0.0..9999.0 }
-    AlertDialog(
+    AlertDialog(modifier = Modifier.dismissKeyboardOnTap(),
         onDismissRequest = onDismiss,
         title = { Text("Подход") },
         text = {
@@ -370,7 +418,7 @@ private fun SetDialog(
                     isError = count == null,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.testTag("setReps"),
+                    modifier = Modifier.textInput().testTag("setReps"),
                 )
                 OutlinedTextField(
                     value = kg,
@@ -380,7 +428,7 @@ private fun SetDialog(
                     isError = weight == null,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.testTag("setWeight"),
+                    modifier = Modifier.textInput().testTag("setWeight"),
                 )
                 if (canDelete) {
                     TextButton(onClick = onDelete) {
@@ -404,7 +452,7 @@ private fun SetDialog(
 private fun RestDialog(initial: Int, onDismiss: () -> Unit, onSubmit: (Int) -> Unit) {
     var value by rememberSaveable { mutableStateOf(initial.toString()) }
     val seconds = value.toIntOrNull()?.takeIf { it in 0..3600 }
-    AlertDialog(
+    AlertDialog(modifier = Modifier.dismissKeyboardOnTap(),
         onDismissRequest = onDismiss,
         title = { Text("Отдых между подходами") },
         text = {
@@ -416,7 +464,7 @@ private fun RestDialog(initial: Int, onDismiss: () -> Unit, onSubmit: (Int) -> U
                 isError = seconds == null,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.testTag("restSeconds"),
+                modifier = Modifier.textInput().testTag("restSeconds"),
             )
         },
         confirmButton = {

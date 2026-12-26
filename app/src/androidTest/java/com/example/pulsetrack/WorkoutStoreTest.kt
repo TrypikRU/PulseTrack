@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -77,7 +78,7 @@ class WorkoutStoreTest {
         assertEquals(active, store.data.first().current)
 
         val finished = active.copy(finishedAt = 60000L, restUntil = null, restSetId = null)
-        val snapshots = withTimeout(10000L) {
+        val snapshots = withTimeout(10.seconds) {
             store.data.onEach { if (it.current != null) store.finish(finished) }.take(2).toList()
         }
         assertEquals(active, snapshots.first().current)

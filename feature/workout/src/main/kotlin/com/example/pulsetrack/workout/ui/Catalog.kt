@@ -46,7 +46,7 @@ internal fun Catalog(
             }
             Heading(if (pick) "Добавить упражнение" else "Упражнения")
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().testTag("search"),
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().textInput().testTag("search"),
                 label = { Text("Поиск по названию") }, singleLine = true,
                 trailingIcon = { if (query.isNotEmpty()) TextButton({ query = "" }) { Text("Сброс") } })
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -87,11 +87,11 @@ internal fun Catalog(
         var group by rememberSaveable { mutableStateOf(muscle.ifEmpty { muscles.first() }) }
         var tool by rememberSaveable { mutableStateOf(gear.ifEmpty { equipment.first() }) }
         val exists = data.exercises.any { it.name.normalized() == name.normalized() }
-        AlertDialog(onDismissRequest = { creating = false },
+        AlertDialog(modifier = Modifier.dismissKeyboardOnTap(), onDismissRequest = { creating = false },
             title = { Text("Своё упражнение") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(name, { if (it.length <= 60) name = it }, Modifier.testTag("exerciseName"),
+                    OutlinedTextField(name, { if (it.length <= 60) name = it }, Modifier.textInput().testTag("exerciseName"),
                         label = { Text("Название") }, singleLine = true, isError = exists)
                     if (exists) Text("Уже есть в справочнике", color = MaterialTheme.colorScheme.error)
                     Hint("Группа мышц")
@@ -120,7 +120,7 @@ internal fun Catalog(
                     sets.joinToString("  ·  ") { "${weightText(it.kg)} кг × ${it.reps}" }
             }
         }
-        AlertDialog(onDismissRequest = { detail = "" }, title = { Text(exercise.name) },
+        AlertDialog(modifier = Modifier.dismissKeyboardOnTap(), onDismissRequest = { detail = "" }, title = { Text(exercise.name) },
             text = {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     item { Hint("${exercise.muscle}  ·  ${exercise.equipment}") }

@@ -16,6 +16,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.pulsetrack.home.Section
 import com.example.pulsetrack.workout.WorkoutStore
 import com.example.pulsetrack.workout.ui.TrainingOverview
+import com.example.pulsetrack.workout.ui.ProfileSettings
+import com.example.pulsetrack.workout.ui.KeyboardDismissal
+import com.example.pulsetrack.workout.ui.dismissKeyboardOnTap
 import com.example.pulsetrack.workout.ui.WorkoutScreen
 import com.example.pulsetrack.workout.ui.WorkoutViewModel
 import androidx.compose.ui.Modifier
@@ -41,7 +44,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val training = viewModel { WorkoutViewModel(store) }
-            PulseTrackTheme { PulseTrackApp(navigation, training) }
+            PulseTrackTheme { KeyboardDismissal { PulseTrackApp(navigation, training) } }
         }
     }
 }
@@ -51,9 +54,9 @@ private fun PulseTrackApp(navigation: AppNavigation, training: WorkoutViewModel)
     val controller = rememberNavController()
     val entry by controller.currentBackStackEntryAsState()
     val start = navigation.route(navigation.start)
-    val snackbar = remember { SnackbarHostState() }
+    val messageHost = remember { SnackbarHostState() }
     LaunchedEffect(training) {
-        training.messages.collect { snackbar.showSnackbar(it) }
+        training.messages.collect { messageHost.showSnackbar(it) }
     }
     fun select(route: String) {
         if (controller.currentDestination?.route == route) return
@@ -64,7 +67,8 @@ private fun PulseTrackApp(navigation: AppNavigation, training: WorkoutViewModel)
         }
     }
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
+        modifier = Modifier.dismissKeyboardOnTap(),
+        snackbarHost = { SnackbarHost(messageHost) },
         bottomBar = {
             NavigationBar {
                 navigation.tabs.forEach { tab ->
@@ -94,10 +98,8 @@ private fun PulseTrackApp(navigation: AppNavigation, training: WorkoutViewModel)
                     val snapshot = data
                     when {
                         tab == Section.Workouts -> WorkoutScreen(training, modifier)
-                        snapshot != null && (
-                            tab == Section.Overview && snapshot.current != null ||
-                            tab != Section.Settings && snapshot.history.isNotEmpty()
-                        ) -> TrainingOverview(snapshot, tab == Section.Statistics, modifier) {
+                        tab == Section.Settings -> ProfileSettings(modifier)
+                        snapshot != null -> TrainingOverview(snapshot, tab == Section.Statistics, modifier) {
                             select(navigation.route(Section.Workouts))
                         }
                         else -> SectionScreen(tab, modifier)

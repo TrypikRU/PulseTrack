@@ -27,6 +27,7 @@ class WorkoutViewModel(private val store: WorkoutStore) : ViewModel() {
     private val writes = Mutex()
     private var observing: Job? = null
     private var revision = 0L
+    private var persisted: Workout? = null
     // Room may deliver an older snapshot after the suspending write has returned.
     private var awaitingSnapshot = false
 
@@ -41,8 +42,12 @@ class WorkoutViewModel(private val store: WorkoutStore) : ViewModel() {
                 store.data.collect { snapshot ->
                     val local = state.value?.current
                     if (snapshot.current == local) awaitingSnapshot = false
-                    state.value = if (awaitingSnapshot || status.value != SaveStatus.Ready)
-                        snapshot.copy(current = local) else snapshot
+                    if (awaitingSnapshot || status.value != SaveStatus.Ready) {
+                        state.value = snapshot.copy(current = local)
+                    } else {
+                        persisted = snapshot.current
+                        state.value = snapshot
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -69,6 +74,22 @@ class WorkoutViewModel(private val store: WorkoutStore) : ViewModel() {
         }
     }
 
+    private suspend fun replace(value: Workout?): Boolean {
+        if (store.replaceCurrent(persisted, value)) {
+            persisted = value
+            return true
+        }
+        // Invalidate queued writes that were based on the same stale session.
+        revision++
+        val latest = store.data.first()
+        persisted = latest.current
+        awaitingSnapshot = false
+        state.value = latest
+        status.value = SaveStatus.Ready
+        notices.tryEmit("Тренировка изменилась на часах. Проверьте данные и повторите действие.")
+        return false
+    }
+
     private fun save(value: Workout) {
         awaitingSnapshot = true
         status.value = SaveStatus.Saving
@@ -78,8 +99,7 @@ class WorkoutViewModel(private val store: WorkoutStore) : ViewModel() {
             if (version == revision) status.value = SaveStatus.Unsaved
         }) {
             if (version != revision) return@write
-            store.saveCurrent(value)
-            if (version == revision) status.value = SaveStatus.Ready
+            if (replace(value) && version == revision) status.value = SaveStatus.Ready
         }
     }
 
@@ -112,15 +132,15 @@ class WorkoutViewModel(private val store: WorkoutStore) : ViewModel() {
         val result = if (finish) current.finishAt(System.currentTimeMillis()) else null
         awaitingSnapshot = true
         status.value = SaveStatus.Closing
-        revision++
+        val version = ++revision
         state.update { it?.copy(current = null) }
         write(onFailure = {
             state.update { it?.copy(current = current) }
             status.value = SaveStatus.Unsaved
             notices.tryEmit("Действие не выполнено. Тренировка осталась открытой.")
         }) {
-            if (result == null) store.discardCurrent() else {
-                store.finish(result)
+            if (version != revision || !replace(result)) return@write
+            if (result != null) {
                 notices.tryEmit("Тренировка сохранена в истории")
             }
             status.value = SaveStatus.Ready

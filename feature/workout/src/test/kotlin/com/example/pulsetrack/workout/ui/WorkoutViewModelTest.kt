@@ -15,6 +15,19 @@ class WorkoutViewModelTest {
         var write: suspend (Workout) -> Unit = { commit(it) }
         var seedError = false
         var finishError = false
+        var concurrent: Workout? = null
+        override suspend fun replaceCurrent(expected: Workout?, replacement: Workout?): Boolean {
+            concurrent?.let {
+                commit(it)
+                return false
+            }
+            when {
+                replacement == null -> discardCurrent()
+                replacement.finishedAt != null -> finish(replacement)
+                else -> saveCurrent(replacement)
+            }
+            return true
+        }
         fun commit(workout: Workout) { data.value = data.value.copy(current = workout) }
         override suspend fun seed() { check(!seedError) }
         override suspend fun saveCurrent(workout: Workout) = write(workout)
@@ -111,6 +124,18 @@ class WorkoutViewModelTest {
         assertEquals(active.id, store.data.value.history.single().id)
         assertEquals(1, messages.count { it.contains("сохранена в истории") })
         assertTrue(vm.messages.replayCache.isEmpty())
+    }
+
+    @Test fun simultaneousWatchChangeWinsOverStaleDraft() = scenario { store, vm ->
+        val active = Workout(name = "A", startedAt = 1, lifts = listOf(Lift(exerciseId = "squat")))
+        store.commit(active)
+        runCurrent()
+        val updated = active.toggleSet(active.lifts.single().sets.single().id, 1000)
+        store.concurrent = updated
+        vm.change { it.copy(name = "B") }
+        runCurrent()
+        assertEquals(updated, vm.data.value?.current)
+        assertEquals(SaveStatus.Ready, vm.saveStatus.value)
     }
 
     @Test fun failedLoadCanRestart() = scenario { store, vm ->

@@ -17,6 +17,17 @@ class RoomWorkoutStore(private val db: WorkoutDatabase) : WorkoutStore {
 
     override suspend fun seed() = dao.seed(exerciseCatalog.map { it.toRow() })
 
+    override suspend fun replaceCurrent(expected: Workout?, replacement: Workout?): Boolean =
+        db.withTransaction {
+            if (readData().current != expected) return@withTransaction false
+            when {
+                replacement == null -> discardCurrent()
+                replacement.finishedAt != null -> finish(replacement)
+                else -> saveCurrent(replacement)
+            }
+            true
+        }
+
     override suspend fun saveExercise(exercise: Exercise) = db.withTransaction {
         dao.saveExercise(exercise.toRow())
         outbox.enqueue("exercise", exercise.id, syncJson.encodeToString(exercise))
@@ -27,7 +38,10 @@ class RoomWorkoutStore(private val db: WorkoutDatabase) : WorkoutStore {
         insert(workout, WorkoutKind.CURRENT)
     }
 
-    override suspend fun discardCurrent() = dao.discardCurrent()
+    override suspend fun discardCurrent() = db.withTransaction {
+        dao.workouts().firstOrNull { it.kind == WorkoutKind.CURRENT }?.let { db.watchDao().clear(it.id) }
+        dao.discardCurrent()
+    }
 
     override suspend fun saveTemplate(workout: Workout) = db.withTransaction {
         dao.deleteWorkout(workout.id, WorkoutKind.TEMPLATE)
@@ -43,6 +57,10 @@ class RoomWorkoutStore(private val db: WorkoutDatabase) : WorkoutStore {
     override suspend fun finish(workout: Workout) = db.withTransaction {
         requireNotNull(workout.finishedAt)
         dao.discardCurrent()
+        archive(workout)
+    }
+
+    internal suspend fun archive(workout: Workout) {
         insert(workout, WorkoutKind.HISTORY)
         outbox.enqueue("workout", workout.id, syncJson.encodeToString(workout))
     }

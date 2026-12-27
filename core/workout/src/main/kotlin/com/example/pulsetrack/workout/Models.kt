@@ -61,6 +61,9 @@ interface WorkoutStore {
     suspend fun saveTemplate(workout: Workout)
     suspend fun deleteTemplate(id: String)
     suspend fun finish(workout: Workout)
+
+    // A null replacement discards the session. A finished replacement archives it.
+    suspend fun replaceCurrent(expected: Workout?, replacement: Workout?): Boolean
 }
 
 fun weightText(kg: Double): String = BigDecimal.valueOf(kg).stripTrailingZeros()
@@ -68,6 +71,6 @@ fun weightText(kg: Double): String = BigDecimal.valueOf(kg).stripTrailingZeros()
 
 fun durationText(seconds: Long): String {
     val time = seconds.coerceAtLeast(0)
-    val mmss = String.format(Locale.ROOT, "%02d:%02d", time / 60 % 60, time % 60)
-    return if (time < 3600) mmss else "${time / 3600}:$mmss"
+    val minutesAndSeconds = String.format(Locale.ROOT, "%02d:%02d", time / 60 % 60, time % 60)
+    return if (time < 3600) minutesAndSeconds else "${time / 3600}:$minutesAndSeconds"
 }

@@ -1,0 +1,148 @@
+package com.example.pulsetrack.wear
+
+import android.app.Application
+import android.util.AtomicFile
+import com.example.pulsetrack.watch.*
+import com.example.pulsetrack.workout.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.*
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.io.IOException
+
+class WearApp : Application() {
+    internal val controller by lazy { WearController(this) }
+    override fun onCreate() {
+        super.onCreate()
+        controller
+    }
+}
+
+class WearListener : LinkListener() {
+    override fun refresh() = (application as WearApp).controller.refresh()
+}
+
+internal data class WatchState(
+    val workout: Workout? = null,
+    val names: Map<String, String> = emptyMap(),
+    val connected: Boolean = false,
+    val pending: Int = 0,
+    val sensor: String = "",
+    val bpm: Int? = null,
+    val average: Int? = null,
+    val maximum: Int? = null,
+    val conflict: String? = null,
+    val ready: Boolean = false,
+)
+
+internal class WearController(app: Application) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val file = AtomicFile(File(app.noBackupFilesDir, "workout.json"))
+    private val json = Json { ignoreUnknownKeys = true }
+    private val link = WatchLink(app, "pulsetrack_phone")
+    private val changes = Channel<(Journal) -> Journal>(Channel.UNLIMITED)
+    private val sends = Channel<Unit>(Channel.CONFLATED)
+    private val reads = Channel<Unit>(Channel.CONFLATED)
+    private val ui = MutableStateFlow(WatchState())
+    val state = ui.asStateFlow()
+    @Volatile private var journal = Journal()
+
+    init {
+        try {
+            if (file.baseFile.exists()) journal = json.decodeFromString(file.readFully().decodeToString())
+            render()
+        } catch (_: Exception) {
+            ui.update { it.copy(conflict = "Не удалось открыть журнал часов") }
+        }
+        if (state.value.ready) launchWorkers()
+    }
+
+    private fun launchWorkers() {
+        scope.launch {
+            for (change in changes) {
+                val previous = journal
+                val next = change(previous)
+                if (previous == next) continue
+                try {
+                    persist(next)
+                    journal = next
+                    render()
+                    if (next.queue.firstOrNull() != previous.queue.firstOrNull()) sends.trySend(Unit)
+                } catch (_: IOException) {
+                    ui.update { it.copy(conflict = "Не удалось сохранить действие на часах") }
+                }
+            }
+        }
+        scope.launch {
+            for (signal in sends) exchange(::offline) { link.publish(journal.queue.firstOrNull()) }
+        }
+        scope.launch {
+            for (signal in reads) exchange(::offline) {
+                val connected = link.connected(false)
+                ui.update { it.copy(connected = connected) }
+                link.frame()?.let { frame -> changes.send { it.receive(frame) } }
+            }
+        }
+        link.observe { online ->
+            ui.update { it.copy(connected = online) }
+            if (online) retry()
+        }
+        retry()
+        scope.launch {
+            while (isActive) {
+                delay(30_000L)
+                if (journal.queue.isNotEmpty()) retry()
+            }
+        }
+    }
+
+    private fun offline() = ui.update { it.copy(connected = false) }
+
+    private fun persist(value: Journal) {
+        val bytes = json.encodeToString(value).encodeToByteArray()
+        val stream = file.startWrite()
+        try {
+            stream.write(bytes)
+            file.finishWrite(stream)
+        } catch (error: IOException) {
+            file.failWrite(stream)
+            throw error
+        }
+    }
+
+    private fun render() {
+        val saved = journal
+        ui.update { old ->
+            old.copy(workout = saved.workout, names = saved.names, pending = saved.queue.size,
+                sensor = if (old.workout?.id == saved.workout?.id) old.sensor else "",
+                bpm = saved.last?.bpm, average = saved.count.takeIf { it > 0 }?.let { (saved.sum / it).toInt() },
+                maximum = saved.maximum, conflict = saved.warning, ready = true)
+        }
+    }
+
+    fun retry() {
+        refresh()
+        sends.trySend(Unit)
+        scope.launch { exchange(::offline) { link.connected(true) } }
+    }
+
+    fun refresh() { reads.trySend(Unit) }
+    fun sensorStatus(text: String) = ui.update { it.copy(sensor = text, bpm = if (text.isBlank()) it.bpm else null) }
+
+    fun sample(workoutId: String, time: Long, bpm: Int) {
+        changes.trySend { it.sample(workoutId, WatchPoint(time, bpm)) }
+    }
+
+    fun start() { changes.trySend { it.start(System.currentTimeMillis()) } }
+    fun complete(id: String) { changes.trySend { it.complete(id, System.currentTimeMillis()) } }
+    fun skip() {
+        val id = state.value.workout?.restSetId
+        changes.trySend { it.skip(id, System.currentTimeMillis()) }
+    }
+    fun finish() { changes.trySend { it.finish(System.currentTimeMillis()) } }
+    fun dismiss() {
+        changes.trySend { Journal(queue = it.queue, warning = it.warning) }
+        retry()
+    }
+}

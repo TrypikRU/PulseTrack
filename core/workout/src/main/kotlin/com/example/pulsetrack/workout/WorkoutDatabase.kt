@@ -125,16 +125,24 @@ internal interface WorkoutDao {
 @Database(
     entities = [
         ExerciseRow::class, WorkoutRow::class, LiftRow::class, SetRow::class,
-        SyncOperation::class, SyncMetadata::class,
+        SyncOperation::class, SyncMetadata::class, ReceiptRow::class, PointRow::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class WorkoutDatabase : RoomDatabase() {
     internal abstract fun workoutDao(): WorkoutDao
     internal abstract fun syncDao(): SyncDao
+    internal abstract fun watchDao(): WatchDao
 
     companion object {
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE watch_receipts (id TEXT NOT NULL PRIMARY KEY, warning TEXT)")
+                db.execSQL("CREATE TABLE watch_points (workoutId TEXT NOT NULL, time INTEGER NOT NULL, bpm INTEGER NOT NULL, PRIMARY KEY(workoutId, time))")
+            }
+        }
+
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(

@@ -10,9 +10,11 @@ import javax.inject.Inject
 class PulseTrackApplication : Application() {
     @Inject lateinit var engine: SyncEngine
     @Inject lateinit var workouts: WorkoutStore
+    @Inject lateinit var watch: PhoneWatchBridge
 
     override fun onCreate() {
         super.onCreate()
         observeSync(this, engine)
+        watch.start()
     }
 }

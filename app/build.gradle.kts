@@ -1,8 +1,17 @@
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+}
+
+// Hilt 2.61 reads Kotlin metadata up to 2.4 in the application module.
+kotlin {
+    compilerOptions {
+        languageVersion.set(KotlinVersion.KOTLIN_2_4)
+    }
 }
 
 android {
@@ -32,6 +41,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core:watch"))
     implementation(project(":core:health"))
     implementation(project(":core:charts"))
     implementation(project(":core:sync"))

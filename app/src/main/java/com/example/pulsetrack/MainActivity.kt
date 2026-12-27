@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var store: WorkoutStore
     @Inject lateinit var sync: SyncEngine
     @Inject lateinit var healthRepository: HealthRepository
+    @Inject lateinit var watch: PhoneWatchBridge
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,13 +58,14 @@ class MainActivity : ComponentActivity() {
                 health.refresh()
                 onPauseOrDispose { }
             }
-            PulseTrackTheme { KeyboardDismissal { PulseTrackApp(navigation, training, sync, health) } }
+            PulseTrackTheme { KeyboardDismissal { PulseTrackApp(navigation, training, sync, health, watch) } }
         }
     }
 }
 
 @Composable
-private fun PulseTrackApp(navigation: AppNavigation, training: WorkoutViewModel, sync: SyncEngine, health: HealthModel) {
+private fun PulseTrackApp(navigation: AppNavigation, training: WorkoutViewModel, sync: SyncEngine,
+    health: HealthModel, watch: PhoneWatchBridge) {
     val controller = rememberNavController()
     val entry by controller.currentBackStackEntryAsState()
     val start = navigation.route(navigation.start)
@@ -117,6 +119,7 @@ private fun PulseTrackApp(navigation: AppNavigation, training: WorkoutViewModel,
                     val snapshot = data
                     when {
                         tab == Section.Workouts -> WorkoutScreen(training, modifier) { id ->
+                            WatchPulse(watch, id)
                             healthState.sessions.find { it.linked?.id == id }?.let {
                                 LinkedIndicators(it, healthState.demo, ::integrations)
                             }
@@ -124,6 +127,7 @@ private fun PulseTrackApp(navigation: AppNavigation, training: WorkoutViewModel,
                         tab == Section.Settings -> ProfileSettings(modifier) {
                             OutlinedButton(::integrations, Modifier.testTag("settingsHealth")) { Text("Интеграции  →") }
                             SyncPanel(sync, snapshot?.exercises.orEmpty().associate { it.id to it.name })
+                            WatchPanel(watch, snapshot?.current)
                         }
                         snapshot != null -> TrainingOverview(snapshot, tab == Section.Statistics, modifier,
                             health = { HealthCard(healthState, ::integrations) },

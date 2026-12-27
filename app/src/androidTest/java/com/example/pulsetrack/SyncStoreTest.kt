@@ -28,7 +28,7 @@ class SyncStoreTest {
     private val context = instrumentation.targetContext
     private val file = "sync-test-${UUID.randomUUID()}.db"
     private fun open() = Room.databaseBuilder(context, WorkoutDatabase::class.java, file)
-        .addMigrations(WorkoutDatabase.MIGRATION_1_2)
+        .addMigrations(WorkoutDatabase.MIGRATION_1_2, WorkoutDatabase.MIGRATION_2_3)
         .build()
 
     private var db = open()
@@ -67,7 +67,7 @@ class SyncStoreTest {
             for (i in 0 until tables.length()) {
                 val table = tables.getJSONObject(i)
                 fun create(item: JSONObject) {
-                    sql.execSQL(item.getString("createSql").replace("\${TABLE_NAME}", table.getString("tableName")))
+                    sql.execSQL(item.getString("createSql").replace($$"${TABLE_NAME}", table.getString("tableName")))
                 }
                 create(table)
                 val indices = table.optJSONArray("indices") ?: continue

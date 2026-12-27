@@ -31,7 +31,7 @@ object WorkoutModule {
     @Singleton
     fun database(@ApplicationContext context: Context): WorkoutDatabase =
         Room.databaseBuilder(context, WorkoutDatabase::class.java, "training.db")
-            .addMigrations(WorkoutDatabase.MIGRATION_1_2)
+            .addMigrations(WorkoutDatabase.MIGRATION_1_2, WorkoutDatabase.MIGRATION_2_3)
             .build()
 
     @Provides

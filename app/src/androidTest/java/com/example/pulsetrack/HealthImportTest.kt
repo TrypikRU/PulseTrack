@@ -51,7 +51,7 @@ class HealthImportTest {
                 for (i in 0 until tables.length()) {
                     val table = tables.getJSONObject(i)
                     fun create(item: JSONObject) {
-                        sql.execSQL(item.getString("createSql").replace("\${TABLE_NAME}", table.getString("tableName")))
+                        sql.execSQL(item.getString("createSql").replace($$"${TABLE_NAME}", table.getString("tableName")))
                     }
                     create(table)
                     val indices = table.optJSONArray("indices") ?: continue

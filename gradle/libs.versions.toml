@@ -1,16 +1,21 @@
 [versions]
+wearCompose = "1.7.2"
 activity = "1.13.1"
 retrofit = "3.0.0"
 coroutines = "1.11.0"
 room = "2.8.5"
 lifecycle = "2.11.1"
 agp = "9.5.3"
-# Hilt 2.61 supports Kotlin metadata through 2.4.
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 hilt = "2.61"
 ksp = "2.3.16"
 
 [libraries]
+wear-material = { module = "androidx.wear.compose:compose-material3", version.ref = "wearCompose" }
+wear-foundation = { module = "androidx.wear.compose:compose-foundation", version.ref = "wearCompose" }
+wear-services = "androidx.health:health-services-client:1.1.0"
+wear-data = "com.google.android.gms:play-services-wearable:20.0.1"
+coroutines-play = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-play-services", version.ref = "coroutines" }
 health-connect = "androidx.health.connect:connect-client:1.1.0"
 work-runtime = "androidx.work:work-runtime:2.12.0"
 serialization-json = "org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0"

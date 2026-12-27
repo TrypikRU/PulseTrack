@@ -15,6 +15,7 @@ import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Query
 import java.util.concurrent.TimeUnit
+import java.net.Proxy
 
 @Serializable internal class Login(val password: String)
 @Serializable internal class Refresh(val refreshToken: String)
@@ -39,6 +40,8 @@ internal val wire = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
 internal fun api(baseUrl: String): SyncApi {
     val client = OkHttpClient.Builder()
+        // The local USB endpoint must never forward credentials through a system proxy.
+        .proxy(Proxy.NO_PROXY)
         .followRedirects(false)
         .callTimeout(25, TimeUnit.SECONDS)
         .build()

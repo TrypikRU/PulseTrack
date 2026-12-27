@@ -11,6 +11,8 @@ hilt = "2.61"
 ksp = "2.3.16"
 
 [libraries]
+glance-widget = "androidx.glance:glance-appwidget:1.2.0"
+adaptive-navigation = { module = "androidx.compose.material3:material3-adaptive-navigation-suite" }
 wear-material = { module = "androidx.wear.compose:compose-material3", version.ref = "wearCompose" }
 wear-foundation = { module = "androidx.wear.compose:compose-foundation", version.ref = "wearCompose" }
 wear-services = "androidx.health:health-services-client:1.1.0"

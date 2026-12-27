@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.pulsetrack.workout.*
 import java.time.Instant
@@ -62,7 +63,7 @@ internal fun ActivityCalendar(data: TrainingData, modifier: Modifier = Modifier)
         }.groupBy({ it.first }, { it.second })
     }
     val counts = remember(history) {
-        history.mapValues { (_, entries) -> entries.sumOf { it.completedSets } }
+        history.mapValues { entry -> entry.value.sumOf { it.completedSets } }
     }
     val colors = MaterialTheme.colorScheme
     val scale = listOf(
@@ -177,7 +178,8 @@ private fun CalendarPeriods(
             onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } },
             modifier = Modifier.testTag("calendarPrevious").semantics { contentDescription = "Предыдущий период" }
         ) { Text("‹", style = MaterialTheme.typography.headlineMedium) }
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(title, Modifier.weight(1f), textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         IconButton(
             onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
             modifier = Modifier.testTag("calendarNext").semantics { contentDescription = "Следующий период" }
@@ -241,8 +243,8 @@ private fun level(count: Int) = when {
 
 @Composable
 private fun LoadLegend(scale: List<Color>) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
         Hint("Подходы")
         listOf("0", "1–5", "6–10", "11+").forEachIndexed { index, label ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {

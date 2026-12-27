@@ -5,7 +5,9 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import java.io.File
+import java.security.GeneralSecurityException
 import java.security.KeyStore
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -20,9 +22,10 @@ internal interface Sessions {
 internal class SessionVault(context: Context, private val alias: String) : Sessions {
     private val file = AtomicFile(File(context.noBackupFilesDir, alias))
 
-    private fun key(): SecretKey {
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(alias, null) as? SecretKey)?.let { return it }
+    private fun keyStore() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+
+    private fun keyForWrite(): SecretKey {
+        (keyStore().getKey(alias, null) as? SecretKey)?.let { return it }
         val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
@@ -34,15 +37,33 @@ internal class SessionVault(context: Context, private val alias: String) : Sessi
     override fun read(): Session? {
         if (!file.baseFile.exists()) return null
         val bytes = file.readFully()
+        val key = keyStore().getKey(alias, null) as? SecretKey
+        if (key == null || bytes.size <= IV_BYTES + TAG_BITS / 8) invalidSession()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12))
-        return wire.decodeFromString(cipher.doFinal(bytes, 12, bytes.size - 12).decodeToString())
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, bytes, 0, IV_BYTES))
+        val plain = try {
+            cipher.doFinal(bytes, IV_BYTES, bytes.size - IV_BYTES)
+        } catch (_: AEADBadTagException) {
+            invalidSession()
+        }
+        return try {
+            wire.decodeFromString<Session>(plain.decodeToString())
+        } catch (_: IllegalArgumentException) {
+            invalidSession()
+        } finally {
+            plain.fill(0)
+        }
     }
 
     override fun save(session: Session) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key())
-        val bytes = cipher.iv + cipher.doFinal(wire.encodeToString(session).encodeToByteArray())
+        cipher.init(Cipher.ENCRYPT_MODE, keyForWrite())
+        val plain = wire.encodeToString(session).encodeToByteArray()
+        val bytes = try {
+            cipher.iv + cipher.doFinal(plain)
+        } finally {
+            plain.fill(0)
+        }
         val stream = file.startWrite()
         try {
             stream.write(bytes)
@@ -53,5 +74,19 @@ internal class SessionVault(context: Context, private val alias: String) : Sessi
         }
     }
 
-    override fun clear() = file.delete()
+    private fun invalidSession(): Nothing {
+        clear()
+        throw GeneralSecurityException()
+    }
+
+    override fun clear() {
+        file.delete()
+        val store = keyStore()
+        if (store.containsAlias(alias)) store.deleteEntry(alias)
+    }
+
+    private companion object {
+        const val IV_BYTES = 12
+        const val TAG_BITS = 128
+    }
 }

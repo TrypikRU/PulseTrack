@@ -4,6 +4,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -11,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -31,35 +36,44 @@ internal fun Catalog(
     val muscles = remember(data.exercises) { (data.exercises.map { it.muscle } + "Другое").distinct().sorted() }
     val equipment = remember(data.exercises) { (data.exercises.map { it.equipment } + "Другое").distinct().sorted() }
     val results = (state as? SearchResult.Matches)?.takeIf { it.filter == filter }?.items
-    LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(back) { Text("Назад") }
-                TextButton({ creating = true }, Modifier.testTag("newExercise")) { Text("+ Своё упражнение") }
-            }
-            Heading(if (pick) "Добавить упражнение" else "Упражнения")
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(query, { search.edit(filter.copy(query = it)) },
-                Modifier.fillMaxWidth().textInput().testTag("search"),
-                label = { Text("Поиск по названию") }, singleLine = true,
-                trailingIcon = {
-                    if (query.isNotEmpty()) TextButton({ search.edit(filter.copy(query = "")) }) { Text("Сброс") }
-                })
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(favorites, { search.edit(filter.copy(favorites = !favorites)) }, { Text("★ Избранное") })
-                Choice("Мышцы", muscle, muscles) { search.edit(filter.copy(muscle = it)) }
-                Choice("Инвентарь", gear, equipment) { search.edit(filter.copy(gear = it)) }
-            }
-            when {
-                state is SearchResult.Error -> TextButton(search::retry) { Text("Ошибка поиска. Повторить") }
-                results == null -> Hint("Поиск…")
-                else -> Hint("Найдено: ${results.size}")
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive((320 * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp),
+        modifier = Modifier.fillMaxSize().imePadding(),
+        contentPadding = PaddingValues(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(back) { Text("Назад") }
+                    TextButton({ creating = true }, Modifier.testTag("newExercise")) { Text("+ Своё упражнение") }
+                }
+                Heading(if (pick) "Добавить упражнение" else "Упражнения")
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(query, { search.edit(filter.copy(query = it)) },
+                    Modifier.fillMaxWidth().textInput().testTag("search"),
+                    label = { Text("Поиск по названию") }, singleLine = true,
+                    trailingIcon = {
+                        if (query.isNotEmpty()) TextButton({ search.edit(filter.copy(query = "")) }) { Text("Сброс") }
+                    })
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(favorites, { search.edit(filter.copy(favorites = !favorites)) }, { Text("★ Избранное") })
+                    Choice("Мышцы", muscle, muscles) { search.edit(filter.copy(muscle = it)) }
+                    Choice("Инвентарь", gear, equipment) { search.edit(filter.copy(gear = it)) }
+                }
+                when {
+                    state is SearchResult.Error -> TextButton(search::retry) { Text("Ошибка поиска. Повторить") }
+                    results == null -> Hint("Поиск…")
+                    else -> Hint("Найдено: ${results.size}")
+                }
             }
         }
-        if (results != null && results.isEmpty()) item {
-            Text("Попробуйте другое название или измените фильтры.")
-            TextButton({ search.edit(SearchFilter()) }) { Text("Сбросить фильтры") }
+        if (results != null && results.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+            Column {
+                Text("Попробуйте другое название или измените фильтры.")
+                TextButton({ search.edit(SearchFilter()) }) { Text("Сбросить фильтры") }
+            }
         }
         items(results.orEmpty(), key = { it.id }) { exercise ->
             Card(onClick = { if (pick) add(exercise) else detail = exercise.id },
@@ -127,7 +141,12 @@ internal fun Catalog(
                     item { Hint("${exercise.muscle}  ·  ${exercise.equipment}") }
                     item { Text("История подходов", style = MaterialTheme.typography.titleMedium) }
                     if (records.isEmpty()) item { Hint("Пока нет выполненных подходов.") }
-                    items(records) { (day, sets) -> Column { Hint(day); Text(sets) } }
+                    items(records) { [day, sets] ->
+                        Column {
+                            Hint(day)
+                            Text(sets)
+                        }
+                    }
                 }
             }, confirmButton = { TextButton({ detail = "" }) { Text("Закрыть") } })
     }

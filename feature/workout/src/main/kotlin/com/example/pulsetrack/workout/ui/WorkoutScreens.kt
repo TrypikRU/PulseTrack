@@ -25,7 +25,13 @@ private enum class Page { List, Editor, Pick, Catalog, Details }
 private enum class Prompt { Finish, Discard, Template, Delete }
 
 @Composable
-fun WorkoutScreen(vm: WorkoutViewModel, modifier: Modifier = Modifier, health: @Composable (String) -> Unit) {
+fun WorkoutScreen(
+    vm: WorkoutViewModel,
+    modifier: Modifier = Modifier,
+    openCurrent: Boolean = false,
+    onOpened: () -> Unit = {},
+    health: @Composable (String) -> Unit,
+) {
     val data by vm.data.collectAsStateWithLifecycle()
     val failed by vm.failed.collectAsStateWithLifecycle()
     val status by vm.saveStatus.collectAsStateWithLifecycle()
@@ -34,7 +40,8 @@ fun WorkoutScreen(vm: WorkoutViewModel, modifier: Modifier = Modifier, health: @
         when {
             failed -> Button(vm::load, Modifier.align(Alignment.Center)) { Text("Повторить загрузку") }
             snapshot == null || status == SaveStatus.Closing -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-            else -> Column(Modifier.widthIn(max = 600.dp).fillMaxSize()) {
+            else -> Column(Modifier.widthIn(max = 1120.dp).fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally) {
                 if (status == SaveStatus.Unsaved) {
                     Surface(color = MaterialTheme.colorScheme.errorContainer) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -43,18 +50,26 @@ fun WorkoutScreen(vm: WorkoutViewModel, modifier: Modifier = Modifier, health: @
                         }
                     }
                 }
-                TrainingPages(snapshot, vm, health)
+                TrainingPages(snapshot, vm, openCurrent, onOpened, health)
             }
         }
     }
 }
 
 @Composable
-private fun TrainingPages(data: TrainingData, vm: WorkoutViewModel, health: @Composable (String) -> Unit) {
+private fun TrainingPages(data: TrainingData, vm: WorkoutViewModel, openCurrent: Boolean,
+    onOpened: () -> Unit, health: @Composable (String) -> Unit) {
     var page by rememberSaveable { mutableStateOf(Page.List) }
     var prompt by rememberSaveable { mutableStateOf<Prompt?>(null) }
     var selected by rememberSaveable { mutableStateOf("") }
     val current = data.current
+    LaunchedEffect(openCurrent) {
+        if (openCurrent) {
+            page = if (current == null) Page.List else Page.Editor
+            prompt = null
+            onOpened()
+        }
+    }
     val plan = data.templates.find { it.id == selected }
     val details = plan ?: data.history.find { it.id == selected }
     fun back() { page = if (page == Page.Pick) Page.Editor else Page.List }
@@ -127,7 +142,7 @@ private fun TrainingPages(data: TrainingData, vm: WorkoutViewModel, health: @Com
 @Composable
 private fun TrainingList(data: TrainingData, edit: () -> Unit, catalog: () -> Unit, open: (Workout) -> Unit) {
     val current = data.current
-    LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(Modifier.widthIn(max = 600.dp).fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Text("PulseTrack", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
             Text("Тренировки", style = MaterialTheme.typography.headlineLarge)
@@ -197,7 +212,7 @@ internal fun summary(workout: Workout): String = with(workout) {
 private fun Summary(workout: Workout, data: TrainingData, back: () -> Unit, repeat: () -> Unit,
                     delete: () -> Unit, health: @Composable (String) -> Unit) {
     val template = workout.finishedAt == null
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(Modifier.widthIn(max = 600.dp).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { TextButton(back) { Text("Назад") } }
         item {
             Heading(workout.name)

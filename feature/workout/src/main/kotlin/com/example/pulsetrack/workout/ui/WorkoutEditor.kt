@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -48,12 +49,13 @@ internal fun WorkoutEditor(
             .distinctBy { it.exerciseId }.associateBy { it.exerciseId }
     }
     val list = rememberLazyListState()
-    Column(
-        Modifier.widthIn(max = 600.dp).fillMaxSize().imePadding(),
-    ) {
+    val header: @Composable () -> Unit = {
         EditorHeader(workout, onBack, onStart, onFinish) {
             onChange { it.copy(restUntil = null, restSetId = null) }
         }
+    }
+    EditorLayout { pinned ->
+        if (pinned) header()
         ReorderArea(list, workout.lifts, names, onChange) { drag ->
             LazyColumn(
                 state = list,
@@ -61,6 +63,7 @@ internal fun WorkoutEditor(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item("name") {
+                    if (!pinned) header()
                     OutlinedTextField(
                         value = workout.name,
                         onValueChange = { name ->
@@ -138,6 +141,15 @@ internal fun WorkoutEditor(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun EditorLayout(content: @Composable (pinned: Boolean) -> Unit) {
+    BoxWithConstraints(Modifier.widthIn(max = 600.dp).fillMaxSize().imePadding()) {
+        val pinned = maxHeight >= (200 * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp
+        // Keep the header in the name item on short screens so drag indices stay unchanged.
+        Column(Modifier.fillMaxSize()) { content(pinned) }
     }
 }
 

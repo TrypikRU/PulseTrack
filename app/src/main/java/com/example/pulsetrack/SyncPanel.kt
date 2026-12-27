@@ -8,6 +8,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -58,6 +60,7 @@ internal fun SyncPanel(engine: SyncEngine, names: Map<String, String>) {
     status.issue?.let { Text(it.message(), color = MaterialTheme.colorScheme.error) }
     if (!status.connected) {
         val password = remember { TextFieldState() }
+        LifecycleEventEffect(Lifecycle.Event.ON_STOP) { password.clearText() }
         Text("После входа упражнения, избранное, шаблоны и история будут доступны на локальном сервере через USB. Текущая тренировка останется на телефоне.",
             style = MaterialTheme.typography.bodyMedium)
         OutlinedSecureTextField(password, Modifier.fillMaxWidth().textInput(),

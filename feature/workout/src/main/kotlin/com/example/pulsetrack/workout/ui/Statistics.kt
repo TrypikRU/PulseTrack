@@ -5,7 +5,6 @@ import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -16,9 +15,11 @@ import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -38,25 +39,29 @@ internal enum class Metric(val title: String, val unit: String, val value: (Tota
 internal fun Statistics(data: TrainingData, today: LocalDate, modifier: Modifier, pulse: @Composable () -> Unit) {
     var tab by rememberSaveable { mutableStateOf("plots") }
     val holder = rememberSaveableStateHolder()
-    Column(modifier.padding(horizontal = 16.dp)) {
-        Text("Статистика", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.headlineLarge)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(tab == "plots", { tab = "plots" }, { Text("Графики") }, Modifier.testTag("charts"))
-            FilterChip(tab == "days", { tab = "days" }, { Text("Календарь") }, Modifier.testTag("calendar"))
-            FilterChip(tab == "pulse", { tab = "pulse" }, { Text("Пульс") }, Modifier.testTag("pulse"))
-        }
-        holder.SaveableStateProvider(tab) {
-            when (tab) {
-                "days" -> ActivityCalendar(data, Modifier.fillMaxSize())
-                "pulse" -> pulse()
-                else -> Trends(data, today)
+    BoxWithConstraints(modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.TopCenter) {
+        val showTitle = maxHeight >= 400.dp
+        val height = plotHeightDp(maxHeight.value, LocalDensity.current.fontScale).dp
+        Column(Modifier.widthIn(max = if (tab == "plots") 1160.dp else 720.dp).fillMaxSize()) {
+            if (showTitle) Text("Статистика", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.headlineLarge)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(tab == "plots", { tab = "plots" }, { Text("Графики") }, Modifier.testTag("charts"))
+                FilterChip(tab == "days", { tab = "days" }, { Text("Календарь") }, Modifier.testTag("calendar"))
+                FilterChip(tab == "pulse", { tab = "pulse" }, { Text("Пульс") }, Modifier.testTag("pulse"))
+            }
+            holder.SaveableStateProvider(tab) {
+                when (tab) {
+                    "days" -> ActivityCalendar(data, Modifier.fillMaxSize())
+                    "pulse" -> pulse()
+                    else -> Trends(data, today, height)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun Trends(data: TrainingData, today: LocalDate, model: AnalyticsViewModel = viewModel()) {
+private fun Trends(data: TrainingData, today: LocalDate, height: Dp, model: AnalyticsViewModel = viewModel()) {
     var period by rememberSaveable { mutableStateOf(PeriodUnit.Month) }
     var offset by rememberSaveable { mutableIntStateOf(0) }
     var metric by rememberSaveable { mutableStateOf(Metric.Volume) }
@@ -75,8 +80,7 @@ private fun Trends(data: TrainingData, today: LocalDate, model: AnalyticsViewMod
     val state by model.state.collectAsStateWithLifecycle()
     val next = request.next
     val prior = request.prior
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    WorkoutColumns(Modifier.fillMaxSize(), spacing = 8.dp, topPadding = 0.dp, first = {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             PeriodUnit.entries.forEach { unit ->
                 FilterChip(period == unit, { period = unit; offset = 0 }, { Text(unit.label) },
@@ -102,6 +106,7 @@ private fun Trends(data: TrainingData, today: LocalDate, model: AnalyticsViewMod
                 FilterChip(metric == option, { metric = option }, { Text(option.title) }, Modifier.testTag("metric/$option"))
             }
         }
+    }) {
         Card(Modifier.fillMaxWidth(), colors = panelColors()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) content@{
                 Text(metric.title, style = MaterialTheme.typography.titleMedium)
@@ -135,7 +140,7 @@ private fun Trends(data: TrainingData, today: LocalDate, model: AnalyticsViewMod
                 key(first, period, metric, exercise, compare) {
                     val current = result.current.series.getValue(metric)
                     val priorSeries = if (compare) previous?.series?.get(metric).orEmpty() else emptyList()
-                    TrendPlot(first, current, priorSeries, metric)
+                    TrendPlot(first, current, priorSeries, metric, height)
                 }
                 if (total.sessions == 0) Hint("В этом периоде нет завершённых тренировок по выбранному фильтру.")
             }
@@ -151,7 +156,7 @@ private fun AnalyticsError(message: String, retry: () -> Unit) {
 }
 
 @Composable
-private fun TrendPlot(first: LocalDate, values: List<Double>, previous: List<Double>, metric: Metric) {
+private fun TrendPlot(first: LocalDate, values: List<Double>, previous: List<Double>, metric: Metric, height: Dp) {
     val last = values.lastIndex
     var left by rememberSaveable { mutableDoubleStateOf(0.0) }
     var right by rememberSaveable { mutableDoubleStateOf(last.toDouble()) }
@@ -178,12 +183,12 @@ private fun TrendPlot(first: LocalDate, values: List<Double>, previous: List<Dou
     }
     fun label(index: Int) = first.plusDays(index.toLong()).format(shortDate)
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Column(Modifier.height(180.dp).padding(end = 4.dp), verticalArrangement = Arrangement.SpaceBetween) {
+        Column(Modifier.height(height).padding(end = 4.dp), verticalArrangement = Arrangement.SpaceBetween) {
             for (line in axis.divisions downTo 0) Text(axis.label(line), style = MaterialTheme.typography.labelSmall,
                 color = colors.onSurfaceVariant)
         }
         Column(Modifier.weight(1f)) {
-            Canvas(Modifier.fillMaxWidth().height(180.dp).padding(vertical = 8.dp).testTag("trendPlot")
+            Canvas(Modifier.fillMaxWidth().height(height).padding(vertical = 8.dp).testTag("trendPlot")
                 .semantics { contentDescription = "График: ${metric.title}, ${label(visible.first)} — ${label(visible.last)}" }
                 .pointerInput(interval) {
                     detectTapGestures { point ->
@@ -270,13 +275,15 @@ private fun TrendPlot(first: LocalDate, values: List<Double>, previous: List<Dou
                 Modifier.padding(12.dp), fontWeight = FontWeight.SemiBold)
         }
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically) {
         FilterChip(interval, { interval = !interval; anchor = -1; selected = -1 },
             { Text("Диапазон") }, Modifier.testTag("interval"))
-        Spacer(Modifier.weight(1f))
-        IconButton({ transform(.5f, 0f, .5f, 1f) }, enabled = right - left < last) { Text("−") }
-        TextButton({ left = 0.0; right = last.toDouble(); selected = -1; anchor = -1 },
-            Modifier.testTag("resetZoom")) { Text("%.1f×".format(last / (right - left))) }
-        IconButton({ transform(.5f, 0f, 2f, 1f) }, Modifier.testTag("zoom"), enabled = right - left > 2) { Text("+") }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton({ transform(.5f, 0f, .5f, 1f) }, enabled = right - left < last) { Text("−") }
+            TextButton({ left = 0.0; right = last.toDouble(); selected = -1; anchor = -1 },
+                Modifier.testTag("resetZoom")) { Text("%.1f×".format(last / (right - left))) }
+            IconButton({ transform(.5f, 0f, 2f, 1f) }, Modifier.testTag("zoom"), enabled = right - left > 2) { Text("+") }
+        }
     }
 }

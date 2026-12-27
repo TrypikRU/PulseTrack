@@ -49,6 +49,8 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3)
+    implementation(libs.glance.widget)
+    implementation(libs.adaptive.navigation)
     implementation(project(":core:designsystem"))
     implementation(project(":feature:home"))
     implementation(project(":core:workout"))

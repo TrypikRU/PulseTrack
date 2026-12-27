@@ -16,5 +16,7 @@ class PulseTrackApplication : Application() {
         super.onCreate()
         observeSync(this, engine)
         watch.start()
+        AlertScheduler.start(this)
+        observeWidget(this)
     }
 }

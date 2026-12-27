@@ -3,9 +3,7 @@ package com.example.pulsetrack.workout.ui
 import android.content.Context
 import androidx.core.content.edit
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -20,15 +18,17 @@ internal data class Profile(val name: String, val workouts: Int, val minutes: In
 
 private fun Context.preferences() = getSharedPreferences("training-goals", Context.MODE_PRIVATE)
 
+fun Context.weeklyWorkoutGoal() = preferences().getInt("workouts", 3)
+
 @Composable
 internal fun profile(): Profile {
     val prefs = LocalContext.current.preferences()
-    return Profile(prefs.getString("name", "").orEmpty(), prefs.getInt("workouts", 3),
+    return Profile(prefs.getString("name", "").orEmpty(), LocalContext.current.weeklyWorkoutGoal(),
         prefs.getInt("minutes", 120), prefs.getInt("kg", 5000))
 }
 
 @Composable
-fun ProfileSettings(modifier: Modifier, syncPanel: @Composable () -> Unit = {}) {
+fun ProfileSettings(modifier: Modifier, onSaved: () -> Unit = {}, syncPanel: @Composable () -> Unit = {}) {
     val initial = profile()
     var previous by remember { mutableStateOf(initial) }
     val prefs = LocalContext.current.preferences()
@@ -41,8 +41,7 @@ fun ProfileSettings(modifier: Modifier, syncPanel: @Composable () -> Unit = {}) 
     val changed = previous != Profile(name, workouts.toIntOrNull() ?: 0, minutes.toIntOrNull() ?: 0,
         kg.toIntOrNull() ?: 0)
     Box(modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().imePadding()
-            .verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        WorkoutColumns(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp), first = {
             Text("Настройки", style = MaterialTheme.typography.headlineLarge)
             OutlinedTextField(name, { name = it.take(32) }, Modifier.fillMaxWidth().textInput().testTag("profileName"),
                 singleLine = true, label = { Text("Имя для приветствия") })
@@ -64,9 +63,11 @@ fun ProfileSettings(modifier: Modifier, syncPanel: @Composable () -> Unit = {}) 
                 minutes = minutes.toInt().toString()
                 kg = kg.toInt().toString()
                 previous = Profile(name, workouts.toInt(), minutes.toInt(), kg.toInt())
+                onSaved()
             }, Modifier.fillMaxWidth().testTag("saveProfile"), enabled = valid && changed) {
                 Text(if (changed) "Сохранить" else "Сохранено")
             }
+        }) {
             HorizontalDivider()
             Heading("Системная тема")
             Hint("Цветовая схема меняется вместе с настройками телефона.")

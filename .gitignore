@@ -18,6 +18,11 @@ local.properties
 # Local signing and environment settings
 *.jks
 *.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+secrets.properties
 keystore.properties
 key.properties
 signing.properties

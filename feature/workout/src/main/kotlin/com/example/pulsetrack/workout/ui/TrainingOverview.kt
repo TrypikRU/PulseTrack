@@ -5,10 +5,8 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -36,7 +34,7 @@ fun TrainingOverview(
         while (true) { value = LocalDate.now(); delay(1.minutes) }
     }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        val area = Modifier.widthIn(max = 720.dp).fillMaxSize()
+        val area = Modifier.widthIn(max = 1200.dp).fillMaxSize()
         if (statistics) Statistics(data, today, area, pulse)
         else Dashboard(data, today, area, health, open)
     }
@@ -56,8 +54,7 @@ private fun Dashboard(data: TrainingData, today: LocalDate, modifier: Modifier, 
     var chosen by rememberSaveable(start) { mutableIntStateOf(if (offset == 0) today.dayOfWeek.value - 1 else 0) }
     val best = remember(data.history) { data.history.maxByOrNull { it.volumeHundredths } }
     val total = remember(days) { days.values.toList().total() }
-    Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    WorkoutColumns(modifier.padding(horizontal = 12.dp), first = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("PulseTrack", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
@@ -83,6 +80,7 @@ private fun Dashboard(data: TrainingData, today: LocalDate, modifier: Modifier, 
         PeriodHeader("${shortDate.format(start)} — ${shortDate.format(start.plusDays(6))}", offset,
             { offset-- }, { offset++ }, { offset = 0 })
         Rings(sum, user)
+    }) {
         Card(Modifier.fillMaxWidth(), colors = panelColors()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Объём за неделю", style = MaterialTheme.typography.titleMedium)

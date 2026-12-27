@@ -36,6 +36,13 @@ class ExchangeTest {
     private val push = Push("op", "template", "t", 7, null)
     private val change = Change("template", "t", 8, null)
 
+    @Test fun loginUsesServerPasswordField() {
+        val credentials = Login("sample")
+        val body = wire.encodeToString(credentials)
+        assertEquals("""{"password":"sample"}""", body)
+        assertEquals(credentials.password, wire.decodeFromString<Login>(body).password)
+    }
+
     @Test fun expiredTokenRotatesOnceAndRepeatsExactlyTheSameMutation() = runTest {
         fixture.response = {
             if (it == "Bearer before") Response.error(401, "".toResponseBody()) else Response.success(change)

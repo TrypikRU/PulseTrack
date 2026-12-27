@@ -25,7 +25,7 @@ private enum class Page { List, Editor, Pick, Catalog, Details }
 private enum class Prompt { Finish, Discard, Template, Delete }
 
 @Composable
-fun WorkoutScreen(vm: WorkoutViewModel, modifier: Modifier = Modifier) {
+fun WorkoutScreen(vm: WorkoutViewModel, modifier: Modifier = Modifier, health: @Composable (String) -> Unit) {
     val data by vm.data.collectAsStateWithLifecycle()
     val failed by vm.failed.collectAsStateWithLifecycle()
     val status by vm.saveStatus.collectAsStateWithLifecycle()
@@ -43,14 +43,14 @@ fun WorkoutScreen(vm: WorkoutViewModel, modifier: Modifier = Modifier) {
                         }
                     }
                 }
-                TrainingPages(snapshot, vm)
+                TrainingPages(snapshot, vm, health)
             }
         }
     }
 }
 
 @Composable
-private fun TrainingPages(data: TrainingData, vm: WorkoutViewModel) {
+private fun TrainingPages(data: TrainingData, vm: WorkoutViewModel, health: @Composable (String) -> Unit) {
     var page by rememberSaveable { mutableStateOf(Page.List) }
     var prompt by rememberSaveable { mutableStateOf<Prompt?>(null) }
     var selected by rememberSaveable { mutableStateOf("") }
@@ -72,7 +72,7 @@ private fun TrainingPages(data: TrainingData, vm: WorkoutViewModel) {
         ) { vm.add(it); page = Page.Editor }
         Page.Details if details != null -> Summary(
             details, data, ::back, { vm.create(details); page = Page.Editor },
-            { prompt = Prompt.Delete }
+            { prompt = Prompt.Delete }, health
         )
         else -> TrainingList(data, {
             if (current == null) vm.create()
@@ -194,7 +194,8 @@ internal fun summary(workout: Workout): String = with(workout) {
 }
 
 @Composable
-private fun Summary(workout: Workout, data: TrainingData, back: () -> Unit, repeat: () -> Unit, delete: () -> Unit) {
+private fun Summary(workout: Workout, data: TrainingData, back: () -> Unit, repeat: () -> Unit,
+                    delete: () -> Unit, health: @Composable (String) -> Unit) {
     val template = workout.finishedAt == null
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { TextButton(back) { Text("Назад") } }
@@ -202,6 +203,7 @@ private fun Summary(workout: Workout, data: TrainingData, back: () -> Unit, repe
             Heading(workout.name)
             workout.startedAt?.let { Hint(date(it)) }
             Text(summary(workout), color = MaterialTheme.colorScheme.primary)
+            if (!template) health(workout.id)
         }
         items(workout.lifts, key = { it.id }) { lift ->
             Card(Modifier.fillMaxWidth()) {

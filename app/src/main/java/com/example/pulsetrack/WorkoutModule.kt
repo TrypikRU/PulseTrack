@@ -2,6 +2,9 @@ package com.example.pulsetrack
 
 import android.content.Context
 import androidx.room.Room
+import com.example.pulsetrack.health.AndroidHealthSource
+import com.example.pulsetrack.health.HealthDatabase
+import com.example.pulsetrack.health.HealthRepository
 import com.example.pulsetrack.workout.RoomWorkoutStore
 import com.example.pulsetrack.workout.WorkoutDatabase
 import com.example.pulsetrack.workout.WorkoutStore
@@ -17,6 +20,13 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 object WorkoutModule {
+    @Provides
+    @Singleton
+    fun health(@ApplicationContext context: Context): HealthRepository =
+        HealthRepository(Room.databaseBuilder(context, HealthDatabase::class.java, "health.db")
+            .addMigrations(HealthDatabase.MIGRATION_1_2).build(),
+            AndroidHealthSource(context))
+
     @Provides
     @Singleton
     fun database(@ApplicationContext context: Context): WorkoutDatabase =

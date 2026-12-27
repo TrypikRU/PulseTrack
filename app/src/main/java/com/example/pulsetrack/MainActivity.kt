@@ -11,6 +11,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.example.pulsetrack.health.HealthRepository
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.LaunchedEffect
@@ -43,22 +45,30 @@ class MainActivity : ComponentActivity() {
 
     @Inject lateinit var store: WorkoutStore
     @Inject lateinit var sync: SyncEngine
+    @Inject lateinit var healthRepository: HealthRepository
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             val training = viewModel { WorkoutViewModel(store) }
-            PulseTrackTheme { KeyboardDismissal { PulseTrackApp(navigation, training, sync) } }
+            val health = viewModel { HealthModel(healthRepository, store) }
+            LifecycleResumeEffect(health) {
+                health.refresh()
+                onPauseOrDispose { }
+            }
+            PulseTrackTheme { KeyboardDismissal { PulseTrackApp(navigation, training, sync, health) } }
         }
     }
 }
 
 @Composable
-private fun PulseTrackApp(navigation: AppNavigation, training: WorkoutViewModel, sync: SyncEngine) {
+private fun PulseTrackApp(navigation: AppNavigation, training: WorkoutViewModel, sync: SyncEngine, health: HealthModel) {
     val controller = rememberNavController()
     val entry by controller.currentBackStackEntryAsState()
     val start = navigation.route(navigation.start)
+    val healthState by health.state.collectAsStateWithLifecycle()
+    fun integrations() = controller.navigate("integrations") { launchSingleTop = true }
     val messageHost = remember { SnackbarHostState() }
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(training, owner) {
@@ -78,7 +88,7 @@ private fun PulseTrackApp(navigation: AppNavigation, training: WorkoutViewModel,
         modifier = Modifier.dismissKeyboardOnTap(),
         snackbarHost = { SnackbarHost(messageHost) },
         bottomBar = {
-            NavigationBar {
+            if (entry?.destination?.route != "integrations") NavigationBar {
                 navigation.tabs.forEach { tab ->
                     val route = navigation.route(tab)
                     val selected = entry?.destination?.route == route
@@ -98,6 +108,7 @@ private fun PulseTrackApp(navigation: AppNavigation, training: WorkoutViewModel,
             startDestination = start,
             modifier = Modifier.padding(padding).consumeWindowInsets(padding)
         ) {
+            composable("integrations") { Integrations(health) { controller.popBackStack() } }
             navigation.tabs.forEach { tab ->
                 val route = navigation.route(tab)
                 composable(route) {
@@ -105,11 +116,18 @@ private fun PulseTrackApp(navigation: AppNavigation, training: WorkoutViewModel,
                     val data by training.data.collectAsStateWithLifecycle()
                     val snapshot = data
                     when {
-                        tab == Section.Workouts -> WorkoutScreen(training, modifier)
+                        tab == Section.Workouts -> WorkoutScreen(training, modifier) { id ->
+                            healthState.sessions.find { it.linked?.id == id }?.let {
+                                LinkedIndicators(it, healthState.demo, ::integrations)
+                            }
+                        }
                         tab == Section.Settings -> ProfileSettings(modifier) {
+                            OutlinedButton(::integrations, Modifier.testTag("settingsHealth")) { Text("Интеграции  →") }
                             SyncPanel(sync, snapshot?.exercises.orEmpty().associate { it.id to it.name })
                         }
-                        snapshot != null -> TrainingOverview(snapshot, tab == Section.Statistics, modifier) {
+                        snapshot != null -> TrainingOverview(snapshot, tab == Section.Statistics, modifier,
+                            health = { HealthCard(healthState, ::integrations) },
+                            pulse = { PulseHistory(healthState, ::integrations) }) {
                             select(navigation.route(Section.Workouts))
                         }
                         else -> SectionScreen(tab, modifier)

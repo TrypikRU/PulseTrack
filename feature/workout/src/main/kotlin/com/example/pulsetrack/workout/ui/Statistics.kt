@@ -35,18 +35,22 @@ internal enum class Metric(val title: String, val unit: String, val value: (Tota
 }
 
 @Composable
-internal fun Statistics(data: TrainingData, today: LocalDate, modifier: Modifier) {
-    var calendar by rememberSaveable { mutableStateOf(false) }
+internal fun Statistics(data: TrainingData, today: LocalDate, modifier: Modifier, pulse: @Composable () -> Unit) {
+    var tab by rememberSaveable { mutableStateOf("plots") }
     val holder = rememberSaveableStateHolder()
     Column(modifier.padding(horizontal = 16.dp)) {
         Text("Статистика", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.headlineLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!calendar, { calendar = false }, { Text("Графики") }, Modifier.testTag("charts"))
-            FilterChip(calendar, { calendar = true }, { Text("Календарь") }, Modifier.testTag("calendar"))
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(tab == "plots", { tab = "plots" }, { Text("Графики") }, Modifier.testTag("charts"))
+            FilterChip(tab == "days", { tab = "days" }, { Text("Календарь") }, Modifier.testTag("calendar"))
+            FilterChip(tab == "pulse", { tab = "pulse" }, { Text("Пульс") }, Modifier.testTag("pulse"))
         }
-        holder.SaveableStateProvider(if (calendar) "days" else "plots") {
-            if (calendar) ActivityCalendar(data, Modifier.fillMaxSize())
-            else Trends(data, today)
+        holder.SaveableStateProvider(tab) {
+            when (tab) {
+                "days" -> ActivityCalendar(data, Modifier.fillMaxSize())
+                "pulse" -> pulse()
+                else -> Trends(data, today)
+            }
         }
     }
 }

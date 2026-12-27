@@ -89,7 +89,7 @@ class TrainingFlowTest {
         click("finishWorkout")
         click("confirmWorkout")
         val saved = runBlocking {
-            withTimeout(8.seconds) { store.data.first { it.history.isNotEmpty() } }
+            withTimeout(8.seconds) { store.data.first { it.current == null && it.history.firstOrNull()?.name == "Грудь" } }
         }
         assertNull(saved.current)
         assertEquals(340.0, saved.history.first().volumeKg, 0.001)

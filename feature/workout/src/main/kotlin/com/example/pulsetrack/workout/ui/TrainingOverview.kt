@@ -28,19 +28,22 @@ import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.delay
 
 @Composable
-fun TrainingOverview(data: TrainingData, statistics: Boolean, modifier: Modifier, open: () -> Unit) {
+fun TrainingOverview(
+    data: TrainingData, statistics: Boolean, modifier: Modifier,
+    health: @Composable () -> Unit, pulse: @Composable () -> Unit, open: () -> Unit,
+) {
     val today by produceState(LocalDate.now()) {
         while (true) { value = LocalDate.now(); delay(1.minutes) }
     }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val area = Modifier.widthIn(max = 720.dp).fillMaxSize()
-        if (statistics) Statistics(data, today, area)
-        else Dashboard(data, today, area, open)
+        if (statistics) Statistics(data, today, area, pulse)
+        else Dashboard(data, today, area, health, open)
     }
 }
 
 @Composable
-private fun Dashboard(data: TrainingData, today: LocalDate, modifier: Modifier, open: () -> Unit) {
+private fun Dashboard(data: TrainingData, today: LocalDate, modifier: Modifier, health: @Composable () -> Unit, open: () -> Unit) {
     val user = profile()
     val zone = ZoneId.systemDefault()
     val days = remember(data.history, zone) { dailyTotals(data.history, zone) }
@@ -98,6 +101,7 @@ private fun Dashboard(data: TrainingData, today: LocalDate, modifier: Modifier, 
             }
         }
         if (data.current == null) Button(open, Modifier.fillMaxWidth()) { Text("К тренировкам  →") }
+        health()
         if (best != null) {
             Expandable("Лучший объём за тренировку", "${weightText(best.volumeKg)} кг", "record") {
                 Text(best.name, fontWeight = FontWeight.Bold)

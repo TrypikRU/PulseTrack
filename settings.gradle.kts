@@ -27,4 +27,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "PulseTrack"
 include(":core:sync")
+include(":core:health")
 include(":app", ":core:designsystem", ":feature:home", ":core:workout", ":core:charts", ":feature:workout")

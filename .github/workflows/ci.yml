@@ -1,0 +1,129 @@
+name: CI
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: true
+      - run: sdkmanager "platforms;android-37.1" "build-tools;37.0.0"
+      - name: Check phone and Wear OS runtime dependencies
+        shell: bash
+        run: |
+          bash gradlew :app:dependencies --configuration debugRuntimeClasspath \
+            :wear:app:dependencies --configuration debugRuntimeClasspath | tee dependencies.txt
+          if grep -F ' FAILED' dependencies.txt; then exit 1; fi
+      - name: Build phone and Wear OS APKs, run JVM tests and Android lint
+        run: |
+          bash gradlew --continue :app:assembleDebug :wear:app:assembleDebug \
+            :wear:app:assembleDebugAndroidTest testDebugUnitTest lintDebug
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-reports
+          path: |
+            dependencies.txt
+            **/build/reports/tests/
+            **/build/test-results/testDebugUnitTest/*.xml
+            **/build/reports/lint-results-debug.*
+
+  kotlin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The first parent of GitHub's PR merge commit is the base branch.
+          fetch-depth: 2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install ktlint and Detekt
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLo ktlint.jar https://repo.maven.apache.org/maven2/com/pinterest/ktlint/ktlint-cli/1.6.0/ktlint-cli-1.6.0-all.jar
+          curl -fsSLo detekt.jar https://repo.maven.apache.org/maven2/io/gitlab/arturbosch/detekt/detekt-cli/1.23.8/detekt-cli-1.23.8-all.jar
+          sha256sum --check <<'HASHES'
+          049afbda7706aa53a314a0d93b416e5ef5d3cc7a90ff5884818843a5bcbc9485  ktlint.jar
+          3afe89a11120303c73c9bdda3d8fe558dd9070a6937d27819ddc04b275381245  detekt.jar
+          HASHES
+      - name: Scan Kotlin sources and Gradle scripts
+        shell: bash
+        run: |
+          scan() {
+            # Only the documented findings codes are allowed alongside a valid report.
+            java -jar "$RUNNER_TEMP/ktlint.jar" --reporter=checkstyle,output=ktlint.xml \
+              '**/*.kt' '**/*.kts' || test "$?" -eq 1
+            java -jar "$RUNNER_TEMP/detekt.jar" --input . --report xml:detekt.xml \
+              > detekt.log || test "$?" -eq 2
+          }
+          scan
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            mkdir "$RUNNER_TEMP/base"
+            git archive HEAD^1 | tar -x -C "$RUNNER_TEMP/base"
+            (cd "$RUNNER_TEMP/base" && scan)
+          fi
+      - name: Reject new PR findings and summarize all findings
+        shell: python
+        run: |
+          import os
+          from collections import Counter
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          def findings(root, tool):
+              report = ET.parse(root / f"{tool}.xml")
+              return Counter(
+                  (os.path.relpath(root / file.attrib["name"], root),
+                   error.attrib["source"], error.attrib["message"])
+                  for file in report.iter("file") for error in file.iter("error")
+              )
+
+          failed = False
+          for tool in ("ktlint", "detekt"):
+              current = findings(Path.cwd(), tool)
+              print(f"{tool}: {current.total()} findings")
+              if os.environ["GITHUB_EVENT_NAME"] == "pull_request":
+                  added = current - findings(Path(os.environ["RUNNER_TEMP"]) / "base", tool)
+                  for (path, rule, message), count in added.items():
+                      print(f"{path} {rule} (+{count}) {message}")
+                  failed |= bool(added)
+          raise SystemExit(int(failed))
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kotlin-reports
+          path: |
+            ktlint.xml
+            detekt.xml
+
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet build backend/PulseTrack.Tests -c Release -warnaserror
+      - name: Run API integration tests
+        shell: bash
+        run: dotnet run --project backend/PulseTrack.Tests -c Release --no-build | tee backend-tests.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-report
+          path: backend-tests.txt

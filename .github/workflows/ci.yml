@@ -10,15 +10,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
         with:
           validate-wrappers: true
-      - run: sdkmanager "platforms;android-37.1" "build-tools;37.0.0"
+      - name: Install Android SDK 37.1 and Build Tools
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-37.1" "build-tools;37.0.0"
       - name: Check phone and Wear OS runtime dependencies
         shell: bash
         run: |
@@ -29,8 +32,8 @@ jobs:
         run: |
           bash gradlew --continue :app:assembleDebug :wear:app:assembleDebug \
             :wear:app:assembleDebugAndroidTest testDebugUnitTest lintDebug
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && hashFiles('dependencies.txt') != '' }}
         with:
           name: android-reports
           path: |
@@ -43,11 +46,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           # The first parent of GitHub's PR merge commit is the base branch.
           fetch-depth: 2
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
@@ -102,7 +105,7 @@ jobs:
                       print(f"{path} {rule} (+{count}) {message}")
                   failed |= bool(added)
           raise SystemExit(int(failed))
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: kotlin-reports
@@ -114,15 +117,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
       - run: dotnet build backend/PulseTrack.Tests -c Release -warnaserror
       - name: Run API integration tests
         shell: bash
         run: dotnet run --project backend/PulseTrack.Tests -c Release --no-build | tee backend-tests.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: backend-report

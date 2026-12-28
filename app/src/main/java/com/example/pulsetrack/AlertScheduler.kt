@@ -58,7 +58,7 @@ internal object AlertScheduler {
         manager.createNotificationChannels(Alert.entries.map { NotificationChannel(it.name, it.title, it.importance) })
         scheduleTraining(app)
         scope.launch {
-            app.workouts.data.map { it.current.alertDeadline() }.distinctUntilChanged().collect {
+            app.workouts.currentSession.map { it.alertDeadline() }.distinctUntilChanged().collect {
                 scheduleRest(app, it)
             }
         }
@@ -70,7 +70,7 @@ internal object AlertScheduler {
 
     internal suspend fun refreshAll(app: PulseTrackApplication) {
         scheduleTraining(app)
-        scheduleRest(app, app.workouts.data.first().current.alertDeadline())
+        scheduleRest(app, app.workouts.currentSession.first().alertDeadline())
     }
 
     private fun scheduleTraining(app: PulseTrackApplication) {
@@ -114,7 +114,7 @@ internal object AlertScheduler {
                     scheduleTraining(app)
                     refreshWidget(app)
                 }
-                Alert.Rest -> scheduleRest(app, app.workouts.data.first().current.alertDeadline())
+                Alert.Rest -> scheduleRest(app, app.workouts.currentSession.first().alertDeadline())
             }
         }
     }

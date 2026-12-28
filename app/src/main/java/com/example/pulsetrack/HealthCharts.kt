@@ -18,6 +18,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.pulsetrack.charts.Viewport
+import com.example.pulsetrack.charts.Axis
+import com.example.pulsetrack.charts.scatterPoints
 import com.example.pulsetrack.charts.axisFor
 import com.example.pulsetrack.health.Pulse
 import com.example.pulsetrack.health.HealthState
@@ -55,14 +57,29 @@ internal fun PulseHistory(state: HealthState, open: () -> Unit) {
     }
 }
 
+internal fun pulsePoints(
+    samples: List<Pulse>, horizontal: Viewport, vertical: Axis, width: Float, height: Float,
+): List<Offset> = buildList {
+    scatterPoints(samples, horizontal, vertical, width, height, { it.time.toDouble() }, { it.bpm.toDouble() }) { x, y ->
+        add(Offset(x, y))
+    }
+}
+
 /** Plot only reported samples. Missing periods stay blank, even at session boundaries. */
 @Composable
 internal fun PulseChart(samples: List<Pulse>, start: Long, end: Long, labels: Pair<String, String>) {
     if (samples.isEmpty() || end <= start) return
-    val minimum = remember(samples) { samples.minOf { it.bpm } }
-    val maximum = remember(samples) { samples.maxOf { it.bpm } }
-    val horizontal = Viewport(start.toDouble(), end.toDouble())
-    val vertical = axisFor(maximum.toDouble(), integer = true)
+    val (minimum, maximum) = remember(samples) {
+        var low = Int.MAX_VALUE
+        var high = Int.MIN_VALUE
+        for ((_, bpm) in samples) {
+            low = minOf(low, bpm)
+            high = maxOf(high, bpm)
+        }
+        low to high
+    }
+    val horizontal = remember(start, end) { Viewport(start.toDouble(), end.toDouble()) }
+    val vertical = remember(maximum) { axisFor(maximum.toDouble(), integer = true) }
     val color = MaterialTheme.colorScheme.tertiary
     val grid = MaterialTheme.colorScheme.outlineVariant
     Text("Пульс  ·  $minimum–$maximum уд/мин", style = MaterialTheme.typography.titleMedium)
@@ -75,9 +92,7 @@ internal fun PulseChart(samples: List<Pulse>, start: Long, end: Long, labels: Pa
             Spacer(Modifier.fillMaxWidth().height(128.dp).padding(vertical = 6.dp)
                 .semantics { contentDescription = "Измерений пульса — ${samples.size}, с ${labels.first} до ${labels.second}" }
                 .drawWithCache {
-                    val points = samples.map {
-                        Offset(horizontal.x(it.time.toDouble(), size.width), vertical.y(it.bpm.toDouble(), size.height))
-                    }
+                    val points = pulsePoints(samples, horizontal, vertical, size.width, size.height)
                     onDrawBehind {
                         for (line in 0..vertical.divisions) {
                             val y = vertical.y(vertical.step * line, size.height)

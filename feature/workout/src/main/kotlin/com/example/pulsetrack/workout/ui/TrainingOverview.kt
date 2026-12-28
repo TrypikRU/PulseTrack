@@ -160,13 +160,13 @@ private fun Expandable(title: String, value: String, tag: String, content: @Comp
 }
 
 @Composable
-internal fun reveal(key: Any): Float {
+internal fun reveal(key: Any): State<Float> {
     val progress = remember { Animatable(0f) }
     LaunchedEffect(key) {
         progress.snapTo(0f)
         progress.animateTo(1f, tween(550, easing = FastOutSlowInEasing))
     }
-    return progress.value
+    return progress.asState()
 }
 
 @Composable
@@ -188,7 +188,7 @@ private fun Rings(sum: Totals, goals: Profile) {
                         val d = size.minDimension - 2 * inset
                         val style = Stroke(stroke, cap = StrokeCap.Round)
                         drawCircle(color.copy(alpha = .16f), d / 2, style = style)
-                        if (ratios[index] > 0) drawArc(color, -90f, ratios[index] * 360f * phase,
+                        if (ratios[index] > 0) drawArc(color, -90f, ratios[index] * 360f * phase.value,
                             false, Offset(inset, inset), Size(d, d), style = style)
                     }
                 }
@@ -221,7 +221,7 @@ private fun WeeklyBars(week: List<Totals>, selected: Int, choose: (Int) -> Unit)
                 Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Canvas(Modifier.width(17.dp).height(95.dp)) {
                         drawRoundRect(primary.copy(alpha = .08f), cornerRadius = CornerRadius(size.width / 2))
-                        val h = size.height * (week[i].kg / max).toFloat() * phase
+                        val h = size.height * (week[i].kg / max).toFloat() * phase.value
                         if (h > 0) drawRoundRect(primary.copy(alpha = if (selected == i) 1f else .55f),
                             Offset(0f, size.height - h), Size(size.width, h), CornerRadius(size.width / 2))
                     }

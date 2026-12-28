@@ -16,6 +16,13 @@ android {
     buildFeatures { compose = true }
 }
 
+if (providers.gradleProperty("composeReports").orNull == "true") {
+    composeCompiler {
+        reportsDestination.set(layout.buildDirectory.dir("compose-reports"))
+        metricsDestination.set(layout.buildDirectory.dir("compose-metrics"))
+    }
+}
+
 dependencies {
     implementation(project(":core:workout"))
     implementation(project(":core:charts"))

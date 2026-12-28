@@ -9,6 +9,16 @@ class RoomWorkoutStore(private val db: WorkoutDatabase) : WorkoutStore {
     private val dao = db.workoutDao()
     private val outbox = db.syncDao()
 
+    val currentSession: Flow<Workout?> = db.invalidationTracker
+        .createFlow("workouts", "lifts", "lift_sets")
+        .map { db.withTransaction { readCurrent() } }
+        .distinctUntilChanged()
+
+    val watchPlan: Flow<PhonePlan> = db.invalidationTracker
+        .createFlow("exercises", "workouts", "lifts", "lift_sets")
+        .map { db.withTransaction { readWatchPlan() } }
+        .distinctUntilChanged()
+
     // Все четыре таблицы читаем одним снимком, включая переход тренировки в историю.
     override val data: Flow<TrainingData> = db.invalidationTracker
         .createFlow("exercises", "workouts", "lifts", "lift_sets")
@@ -19,11 +29,15 @@ class RoomWorkoutStore(private val db: WorkoutDatabase) : WorkoutStore {
 
     override suspend fun replaceCurrent(expected: Workout?, replacement: Workout?): Boolean =
         db.withTransaction {
-            if (readData().current != expected) return@withTransaction false
+            if (readCurrent() != expected) return@withTransaction false
+            if (expected != null) {
+                if (replacement == null) db.watchDao().clear(expected.id)
+                dao.deleteWorkout(expected.id, WorkoutKind.CURRENT)
+            }
             when {
-                replacement == null -> discardCurrent()
-                replacement.finishedAt != null -> finish(replacement)
-                else -> saveCurrent(replacement)
+                replacement == null -> Unit
+                replacement.finishedAt != null -> archive(replacement)
+                else -> insert(replacement, WorkoutKind.CURRENT)
             }
             true
         }
@@ -39,7 +53,7 @@ class RoomWorkoutStore(private val db: WorkoutDatabase) : WorkoutStore {
     }
 
     override suspend fun discardCurrent() = db.withTransaction {
-        dao.workouts().firstOrNull { it.kind == WorkoutKind.CURRENT }?.let { db.watchDao().clear(it.id) }
+        dao.currentRows().firstOrNull()?.let { db.watchDao().clear(it.id) }
         dao.discardCurrent()
     }
 
@@ -82,16 +96,39 @@ class RoomWorkoutStore(private val db: WorkoutDatabase) : WorkoutStore {
         })
     }
 
+    // Call inside the same transaction as the subsequent phone or watch update.
+    internal suspend fun readCurrent(): Workout? {
+        val row = dao.currentRows().ifEmpty { return null }.single()
+        return readWorkout(row)
+    }
+
+    private suspend fun readWatchPlan(): PhonePlan {
+        val current = readCurrent()
+        val latest = dao.latestHistory()?.let { readWorkout(it) }
+        val ids = listOfNotNull(current?.id, latest?.id)
+        val names = if (ids.isEmpty()) emptyMap() else dao.exerciseNames(ids).associate { it.id to it.name }
+        return PhonePlan(current, names, latest)
+    }
+
+    private suspend fun readWorkout(row: WorkoutRow): Workout {
+        val sets = dao.workoutSets(row.id).byLift()
+        return row.toWorkout(dao.workoutLifts(row.id).map { it.toLift(sets) })
+    }
+
+    private fun List<SetRow>.byLift() =
+        groupBy({ it.liftId }) { LiftSet(it.id, it.reps, it.kg, it.done) }
+
+    private fun LiftRow.toLift(sets: Map<String, List<LiftSet>>) =
+        Lift(id, exerciseId, restSeconds, sets[id].orEmpty())
+
+    private fun WorkoutRow.toWorkout(lifts: List<Lift>) =
+        Workout(id, name, lifts, startedAt, finishedAt, restUntil, restSetId)
+
     internal suspend fun readData(): TrainingData {
-        val sets = dao.sets().groupBy({ it.liftId }) { LiftSet(it.id, it.reps, it.kg, it.done) }
-        val lifts = dao.lifts().groupBy({ it.workoutId }) {
-            Lift(it.id, it.exerciseId, it.restSeconds, sets[it.id].orEmpty())
-        }
+        val sets = dao.sets().byLift()
+        val lifts = dao.lifts().groupBy({ it.workoutId }) { it.toLift(sets) }
         val workouts = dao.workouts().groupBy({ it.kind }) {
-            Workout(
-                it.id, it.name, lifts[it.id].orEmpty(), it.startedAt, it.finishedAt,
-                it.restUntil, it.restSetId,
-            )
+            it.toWorkout(lifts[it.id].orEmpty())
         }
         return TrainingData(
             exercises = dao.exercises().map {

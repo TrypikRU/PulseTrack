@@ -23,10 +23,10 @@ class PhoneListener : LinkListener() {
 class PhoneWatchBridge @Inject constructor(
     @ApplicationContext context: Context,
     db: WorkoutDatabase,
-    private val workouts: WorkoutStore,
+    private val workouts: RoomWorkoutStore,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val link = WatchLink(context, "pulsetrack_watch")
+    private val link = WatchLink(context, context.getString(R.string.watch_capability))
     private val mutex = Mutex()
     val store = WearStore(db)
     val connected = MutableStateFlow(false)
@@ -38,7 +38,7 @@ class PhoneWatchBridge @Inject constructor(
             if (it) refresh(true)
         }
         scope.launch {
-            workouts.data.map { it.plan() }.distinctUntilChanged().collect { refresh() }
+            workouts.watchPlan.collect { refresh() }
         }
     }
 
@@ -49,17 +49,12 @@ class PhoneWatchBridge @Inject constructor(
                     connected.value = link.connected(request)
                     val receipt = link.command()?.let { store.accept(it) }
                     receipt?.warning?.let { warning.value = it }
-                    link.publish(Frame(workouts.data.first().plan(), receipt))
+                    link.publish(Frame(workouts.watchPlan.first(), receipt))
                 }
             }
         }
     }
 
-    private fun TrainingData.plan(): PhonePlan {
-        val latest = history.firstOrNull()
-        val ids = (current?.lifts.orEmpty() + latest?.lifts.orEmpty()).map { it.exerciseId }.toSet()
-        return PhonePlan(current, exercises.filter { it.id in ids }.associate { it.id to it.name }, latest)
-    }
 }
 
 @Composable

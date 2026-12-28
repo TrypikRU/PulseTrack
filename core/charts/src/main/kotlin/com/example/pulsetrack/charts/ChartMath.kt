@@ -2,6 +2,7 @@ package com.example.pulsetrack.charts
 
 import kotlin.math.*
 import java.math.BigDecimal
+import java.util.BitSet
 
 /** Index coordinates are fractional while panning and zooming. */
 data class Viewport(val start: Double, val end: Double) {
@@ -45,20 +46,53 @@ fun sampleIndices(values: List<Double>, range: IntRange, limit: Int): List<Int> 
     if (range.isEmpty() || range.last - range.first + 1 <= limit) return range.toList()
     val count = (limit - 2) / 2
     val size = range.last - range.first - 1
-    return buildList {
+    return buildList(limit) {
         add(range.first)
         repeat(count) { bucket ->
             val start = range.first + 1 + (bucket.toLong() * size / count).toInt()
             val until = range.first + 1 + ((bucket + 1L) * size / count).toInt()
             var low = start
             var high = start
-            for (i in start until until) {
-                if (values[i] < values[low]) low = i
-                if (values[i] > values[high]) high = i
+            var minimum = values[start]
+            var maximum = minimum
+            for (i in start + 1 until until) {
+                val value = values[i]
+                if (value < minimum) {
+                    minimum = value
+                    low = i
+                } else if (value > maximum) {
+                    maximum = value
+                    high = i
+                }
             }
             add(min(low, high))
             if (low != high) add(max(low, high))
         }
         add(range.last)
+    }
+}
+
+/** Keep a real observation per occupied pixel, without joining gaps or requiring sorted input. */
+inline fun <T> scatterPoints(
+    samples: List<T>, horizontal: Viewport, vertical: Axis, width: Float, height: Float,
+    time: (T) -> Double, value: (T) -> Double, emit: (Float, Float) -> Unit,
+) {
+    if (width <= 0f || height <= 0f || samples.isEmpty()) return
+    // Include both edges. Avoid allocating a grid for sparse data or oversized surfaces.
+    val stride = width.toInt() + 1
+    val cells = stride.toLong() * (height.toInt() + 1L)
+    val occupied = if (samples.size > width * 2 && cells in 1L..16_777_216L) BitSet(cells.toInt()) else null
+    for (sample in samples) {
+        val t = time(sample)
+        if (t !in horizontal.start..horizontal.end) continue
+        val x = horizontal.x(t, width)
+        val y = vertical.y(value(sample), height)
+        if (y !in 0f..height) continue
+        if (occupied != null) {
+            val pixel = y.toInt() * stride + x.toInt()
+            if (occupied[pixel]) continue
+            occupied.set(pixel)
+        }
+        emit(x, y)
     }
 }

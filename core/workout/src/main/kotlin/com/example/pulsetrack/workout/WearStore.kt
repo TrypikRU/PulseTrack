@@ -79,7 +79,7 @@ class WearStore(private val db: WorkoutDatabase) {
     private suspend fun applyAction(command: WatchCommand): String? {
         val id = command.workoutId
         if (dao.finished(id)) return if (command.action == WatchAction.FINISH) null else "Тренировка уже завершена на телефоне"
-        val current = training.readData().current
+        val current = training.readCurrent()
         if (current?.id != id) {
             val snapshot = command.snapshot
             if (command.standalone && snapshot?.id == id && snapshot.startedAt != null &&

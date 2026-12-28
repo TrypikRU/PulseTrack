@@ -3,13 +3,13 @@ package com.example.pulsetrack
 import android.app.Application
 import dagger.hilt.android.HiltAndroidApp
 import com.example.pulsetrack.sync.SyncEngine
-import com.example.pulsetrack.workout.WorkoutStore
+import com.example.pulsetrack.workout.RoomWorkoutStore
 import javax.inject.Inject
 
 @HiltAndroidApp
 class PulseTrackApplication : Application() {
     @Inject lateinit var engine: SyncEngine
-    @Inject lateinit var workouts: WorkoutStore
+    @Inject lateinit var workouts: RoomWorkoutStore
     @Inject lateinit var watch: PhoneWatchBridge
 
     override fun onCreate() {

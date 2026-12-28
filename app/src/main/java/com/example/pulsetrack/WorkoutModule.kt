@@ -36,7 +36,10 @@ object WorkoutModule {
 
     @Provides
     @Singleton
-    fun provideWorkouts(db: WorkoutDatabase): WorkoutStore = RoomWorkoutStore(db)
+    fun roomWorkouts(db: WorkoutDatabase) = RoomWorkoutStore(db)
+
+    @Provides
+    fun provideWorkouts(store: RoomWorkoutStore): WorkoutStore = store
 
     @Provides
     @Singleton

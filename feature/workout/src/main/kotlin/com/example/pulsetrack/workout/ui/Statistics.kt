@@ -169,7 +169,15 @@ private fun TrendPlot(first: LocalDate, values: List<Double>, previous: List<Dou
             metric == Metric.Reps || metric == Metric.Frequency)
     }
     val colors = MaterialTheme.colorScheme
-    val phase = reveal(values)
+    val progress = reveal(values)
+    val ticks = remember(axis) { (axis.divisions downTo 0).map(axis::label) }
+    val gradient = remember(colors.primary) {
+        Brush.verticalGradient(listOf(colors.primary.copy(alpha = .26f), Color.Transparent))
+    }
+    val line = remember { Path() }
+    val fill = remember { Path() }
+    val comparison = remember { Path() }
+    val dash = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 9f)) }
     val currentView = { Viewport(left, right) }
     val visible = floor(left).toInt()..ceil(right).toInt().coerceAtMost(last)
     val points = remember(values, visible) { sampleIndices(values, visible, 220) }
@@ -184,7 +192,7 @@ private fun TrendPlot(first: LocalDate, values: List<Double>, previous: List<Dou
     fun label(index: Int) = first.plusDays(index.toLong()).format(shortDate)
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Column(Modifier.height(height).padding(end = 4.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            for (line in axis.divisions downTo 0) Text(axis.label(line), style = MaterialTheme.typography.labelSmall,
+            for (tick in ticks) Text(tick, style = MaterialTheme.typography.labelSmall,
                 color = colors.onSurfaceVariant)
         }
         Column(Modifier.weight(1f)) {
@@ -222,6 +230,7 @@ private fun TrendPlot(first: LocalDate, values: List<Double>, previous: List<Dou
                 }) {
                 val w = size.width
                 val h = size.height
+                val phase = progress.value
                 fun x(i: Int) = view.x(i.toDouble(), w)
                 fun y(value: Double) = axis.y(value * phase, h)
                 for (line in 0..axis.divisions) {
@@ -233,22 +242,26 @@ private fun TrendPlot(first: LocalDate, values: List<Double>, previous: List<Dou
                         drawRect(colors.primary.copy(alpha = .12f), Offset(min(x(anchor), x(selected)), 0f),
                             Size(abs(x(anchor) - x(selected)), h))
                     }
-                    fun path(data: List<Double>, indices: List<Int>) = Path().apply {
+                    fun Path.trace(data: List<Double>, indices: List<Int>) {
+                        rewind()
                         indices.forEachIndexed { order, i ->
                             if (order == 0) moveTo(x(i), y(data[i])) else lineTo(x(i), y(data[i]))
                         }
                     }
-                    val line = path(values, points)
-                    val fill = Path().apply {
+                    line.trace(values, points)
+                    fill.apply {
+                        rewind()
                         addPath(line)
                         lineTo(x(points.last()), h)
                         lineTo(x(points.first()), h)
                         close()
                     }
-                    drawPath(fill, Brush.verticalGradient(listOf(colors.primary.copy(alpha = .26f), Color.Transparent)))
+                    drawPath(fill, gradient)
                     drawPath(line, colors.primary, style = Stroke(2.5.dp.toPx(), join = StrokeJoin.Round))
-                    if (priorPoints.isNotEmpty()) drawPath(path(previous, priorPoints), colors.secondary,
-                        style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 9f))))
+                    if (priorPoints.isNotEmpty()) {
+                        comparison.trace(previous, priorPoints)
+                        drawPath(comparison, colors.secondary, style = Stroke(2.dp.toPx(), pathEffect = dash))
+                    }
                     if (right - left <= 15) for (i in points) drawCircle(colors.primary, 3.dp.toPx(), Offset(x(i), y(values[i])))
                     if (selected >= 0) {
                         drawLine(colors.primary, Offset(x(selected), 0f), Offset(x(selected), h), 1.dp.toPx())
@@ -267,8 +280,10 @@ private fun TrendPlot(first: LocalDate, values: List<Double>, previous: List<Dou
     if (selected >= 0) {
         val start = if (interval && anchor >= 0) min(anchor, selected) else selected
         val end = if (interval) max(anchor, selected) else selected
-        val detail = values.subList(start, end + 1)
-        val amount = if (metric == Metric.Weight) detail.max() else detail.sum()
+        val amount = remember(values, metric, start, end) {
+            val detail = values.subList(start, end + 1)
+            if (metric == Metric.Weight) detail.max() else detail.sum()
+        }
         Surface(Modifier.fillMaxWidth().testTag("pointInfo"), color = colors.primaryContainer, shape = MaterialTheme.shapes.medium) {
             Text(label(start) + (if (end == start) "" else " — ${label(end)}") +
                 "    ·    ${weightText(round(amount * 100) / 100)} ${metric.unit}",

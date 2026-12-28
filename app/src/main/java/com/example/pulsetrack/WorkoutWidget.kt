@@ -17,7 +17,7 @@ import androidx.glance.layout.*
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
-import androidx.glance.unit.ColorProvider
+import androidx.glance.color.ColorProvider
 import com.example.pulsetrack.workout.TrainingData
 import com.example.pulsetrack.workout.completedSets
 import com.example.pulsetrack.workout.totalSets
@@ -59,6 +59,16 @@ internal fun TrainingData.widgetSummary(plan: ReminderPlan, now: ZonedDateTime):
 
 class WorkoutWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget = WorkoutWidget()
+
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        installed.value = true
+    }
+
+    override fun onDisabled(context: Context) {
+        installed.value = false
+        super.onDisabled(context)
+    }
 }
 
 class WorkoutWidget : GlanceAppWidget() {
@@ -71,10 +81,12 @@ class WorkoutWidget : GlanceAppWidget() {
     }
 }
 
+private fun Color.widgetColor() = ColorProvider(day = this, night = this)
+
 @Composable
 private fun WidgetBody(summary: WidgetSummary) {
     val large = LocalSize.current.height >= 140.dp
-    val mint = ColorProvider(Color(0xFF80F5CB))
+    val mint = Color(0xFF80F5CB).widgetColor()
     val open = actionStartActivity(Intent(LocalContext.current, MainActivity::class.java)
         .setAction(OPEN_WORKOUTS).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
     Column(
@@ -83,22 +95,23 @@ private fun WidgetBody(summary: WidgetSummary) {
         verticalAlignment = Alignment.Vertical.CenterVertically,
     ) {
         if (large) Text("PulseTrack", style = TextStyle(color = mint, fontWeight = FontWeight.Bold, fontSize = 13.sp))
-        Text(summary.title, style = TextStyle(color = ColorProvider(Color.White),
+        Text(summary.title, style = TextStyle(color = Color.White.widgetColor(),
             fontSize = if (large) 18.sp else 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
-        if (large) Text(summary.detail, style = TextStyle(color = ColorProvider(Color(0xFFB7CFCD)), fontSize = 13.sp))
+        if (large) Text(summary.detail, style = TextStyle(color = Color(0xFFB7CFCD).widgetColor(), fontSize = 13.sp))
         val goal = LocalContext.current.weeklyWorkoutGoal()
         Text("За неделю · ${summary.count} из $goal", style = TextStyle(color = mint, fontSize = 13.sp))
         Spacer(GlanceModifier.height(5.dp))
         Box(GlanceModifier.fillMaxWidth().background(Color(0xFF80F5CB)).cornerRadius(18.dp)
             .clickable(open).padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
             Text(if (summary.active) "Открыть тренировку" else "К тренировкам",
-                style = TextStyle(color = ColorProvider(Color(0xFF102B2B)), fontSize = 13.sp, fontWeight = FontWeight.Bold))
+                style = TextStyle(color = Color(0xFF102B2B).widgetColor(), fontSize = 13.sp, fontWeight = FontWeight.Bold))
         }
     }
 }
 
 private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 private val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+private val installed = MutableStateFlow(false)
 
 internal fun refreshWidget(context: Context) {
     if (context.applicationContext is PulseTrackApplication) changes.tryEmit(Unit)
@@ -110,9 +123,11 @@ internal fun observeWidget(app: PulseTrackApplication) {
         val provider = ComponentName(app, WorkoutWidgetReceiver::class.java)
         val updates = app.workouts.data.map {
             it.widgetSummary(app.reminderPlan(), ZonedDateTime.now())
-        }.distinctUntilChanged().map { Unit }
-        merge(updates, changes).conflate().collect {
-            if (manager.getAppWidgetIds(provider).isNotEmpty()) {
+        }.distinctUntilChanged()
+        installed.value = manager.getAppWidgetIds(provider).isNotEmpty()
+        installed.collectLatest { enabled ->
+            if (!enabled) return@collectLatest
+            merge(updates, changes).conflate().collect {
                 WorkoutWidget().updateAll(app)
                 delay(500.milliseconds)
             }

@@ -32,6 +32,14 @@ android {
         buildTypes.getByName("debug") { applicationIdSuffix = ".uitest" }
     }
     buildFeatures { compose = true }
+    buildTypes.create("benchmark") {
+        initWith(buildTypes.getByName("release"))
+        applicationIdSuffix = ".perf"
+        signingConfig = signingConfigs.getByName("debug")
+        matchingFallbacks += "release"
+        isDebuggable = false
+        isProfileable = true
+    }
     sourceSets.getByName("androidTest").assets.directories.add("../core/workout/schemas")
     sourceSets.getByName("androidTest").assets.directories.add("../core/health/schemas")
     compileOptions {
@@ -41,6 +49,8 @@ android {
 }
 
 dependencies {
+    implementation(libs.profile.installer)
+    "benchmarkImplementation"(libs.compose.tracing)
     implementation(project(":core:watch"))
     implementation(project(":core:health"))
     implementation(project(":core:charts"))

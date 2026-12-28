@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
@@ -36,6 +37,8 @@ import com.example.pulsetrack.workout.ui.WorkoutViewModel
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -68,6 +71,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val training = viewModel { WorkoutViewModel(store) }
+            val data = training.data.collectAsStateWithLifecycle()
+            val failed = training.failed.collectAsStateWithLifecycle()
+            ReportDrawnWhen { data.value != null || failed.value }
             val health = viewModel { HealthModel(healthRepository, store) }
             LifecycleResumeEffect(health) {
                 health.refresh()
@@ -121,7 +127,7 @@ private fun PulseTrackApp(navigation: AppNavigation, training: WorkoutViewModel,
     }
     NavigationSuiteScaffold(
         layoutType = layout,
-        modifier = Modifier.dismissKeyboardOnTap(),
+        modifier = Modifier.dismissKeyboardOnTap().semantics { testTagsAsResourceId = true },
         navigationSuiteItems = {
             navigation.tabs.forEach { tab ->
                 val route = navigation.route(tab)

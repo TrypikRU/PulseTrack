@@ -26,6 +26,8 @@ internal data class ExerciseRow(
 
 internal enum class WorkoutKind { CURRENT, TEMPLATE, HISTORY }
 
+internal data class ExerciseName(val id: String, val name: String)
+
 @Entity(tableName = "workouts")
 internal data class WorkoutRow(
     @PrimaryKey val id: String,
@@ -99,6 +101,29 @@ internal interface WorkoutDao {
 
     @Query("SELECT * FROM lift_sets ORDER BY liftId, position")
     suspend fun sets(): List<SetRow>
+
+    // Keep a second row to detect a violated single-current-workout invariant.
+    @Query("SELECT * FROM workouts WHERE kind = 'CURRENT' LIMIT 2")
+    suspend fun currentRows(): List<WorkoutRow>
+
+    @Query("SELECT * FROM workouts WHERE kind = 'HISTORY' ORDER BY finishedAt DESC, name, id LIMIT 1")
+    suspend fun latestHistory(): WorkoutRow?
+
+    @Query(
+        """SELECT id, name FROM exercises
+           WHERE id IN (SELECT exerciseId FROM lifts WHERE workoutId IN (:workoutIds))
+           ORDER BY name, id""",
+    )
+    suspend fun exerciseNames(workoutIds: List<String>): List<ExerciseName>
+
+    @Query("SELECT * FROM lifts WHERE workoutId = :id ORDER BY position")
+    suspend fun workoutLifts(id: String): List<LiftRow>
+
+    @Query(
+        """SELECT s.* FROM lifts AS l JOIN lift_sets AS s ON s.liftId = l.id
+           WHERE l.workoutId = :id ORDER BY l.position, s.position""",
+    )
+    suspend fun workoutSets(id: String): List<SetRow>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun seed(rows: List<ExerciseRow>)

@@ -26,6 +26,7 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "PulseTrack"
+include(":benchmark")
 include(":core:sync")
 include(":core:health")
 include(":core:watch", ":wear:app")

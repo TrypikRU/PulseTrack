@@ -23,21 +23,23 @@ class SensorTimingTest {
     }
 
     @Test
-    fun restoredRestUsesRemainingTimeAndIgnoresReplay() = runTest {
-        val now = { 45_000L + testScheduler.currentTime }
-        assertTrue(waitForRest(60_000, now) { true })
-        assertEquals(15_000L, testScheduler.currentTime)
-        assertFalse(waitForRest(60_000, now) { true })
-    }
+    fun restoredRestUsesRemainingTimeAndIgnoresReplay() =
+        runTest {
+            val now = { 45_000L + testScheduler.currentTime }
+            assertTrue(waitForRest(60_000, now) { true })
+            assertEquals(15_000L, testScheduler.currentTime)
+            assertFalse(waitForRest(60_000, now) { true })
+        }
 
     @Test
-    fun skippedOrReplacedRestDoesNotAlert() = runTest {
-        val now = { testScheduler.currentTime }
-        var alerted = false
-        val rest = launch { alerted = waitForRest(30_000, now) { true } }
-        runCurrent()
-        rest.cancelAndJoin()
-        assertFalse(alerted)
-        assertFalse(waitForRest(60_000, now) { false })
-    }
+    fun skippedOrReplacedRestDoesNotAlert() =
+        runTest {
+            val now = { testScheduler.currentTime }
+            var alerted = false
+            val rest = launch { alerted = waitForRest(30_000, now) { true } }
+            runCurrent()
+            rest.cancelAndJoin()
+            assertFalse(alerted)
+            assertFalse(waitForRest(60_000, now) { false })
+        }
 }

@@ -1,22 +1,47 @@
 package com.example.pulsetrack.charts
 
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChartMathTest {
     @Test fun scatterKeepsRealPointsOnEdgesAndGapsWithoutSorting() {
-        val samples = listOf(10.0 to 10.0, 0.0 to 0.0, 0.2 to 0.0, 0.0 to 9.0,
-            -1.0 to 5.0, 11.0 to 7.0) + List(30) { 0.0 to 0.0 }
+        val samples =
+            listOf(
+                10.0 to 10.0,
+                0.0 to 0.0,
+                0.2 to 0.0,
+                0.0 to 9.0,
+                -1.0 to 5.0,
+                11.0 to 7.0,
+            ) + List(30) { 0.0 to 0.0 }
         val points = mutableListOf<Pair<Float, Float>>()
-        scatterPoints(samples, Viewport(0.0, 10.0), Axis(5.0, 2), 10f, 10f,
-            { it.first }, { it.second }) { x, y -> points.add(x to y) }
+        scatterPoints(
+            samples,
+            Viewport(0.0, 10.0),
+            Axis(5.0, 2),
+            10f,
+            10f,
+            { it.first },
+            { it.second },
+        ) { x, y -> points.add(x to y) }
         assertEquals(listOf(10f to 0f, 0f to 10f, 0f to 1f), points)
     }
 
     @Test fun sparsePointsRetainSubpixelPrecisionAndEmptyPlotsEmitNothing() {
-        fun plot(values: List<Double>, width: Float) = buildList {
-            scatterPoints(values, Viewport(0.0, 10.0), Axis(10.0, 1), width, 10f,
-                { it }, { it }) { x, _ -> add(x) }
+        fun plot(
+            values: List<Double>,
+            width: Float,
+        ) = buildList {
+            scatterPoints(
+                values,
+                Viewport(0.0, 10.0),
+                Axis(10.0, 1),
+                width,
+                10f,
+                { it },
+                { it },
+            ) { x, _ -> add(x) }
         }
         assertEquals(listOf(1.2f, 1.3f), plot(listOf(1.2, 1.3), 10f))
         assertTrue(plot(emptyList(), 10f).isEmpty())
@@ -25,13 +50,15 @@ class ChartMathTest {
 
     @Test fun denseSamplingReadsEachInteriorPointOnceAndKeepsFirstTies() {
         var reads = 0
-        val data = object : AbstractList<Double>() {
-            override val size = 100_000
-            override fun get(index: Int): Double {
-                reads++
-                return if (index % 2 == 0) 10.0 else 0.0
+        val data =
+            object : AbstractList<Double>() {
+                override val size = 100_000
+
+                override fun get(index: Int): Double {
+                    reads++
+                    return if (index % 2 == 0) 10.0 else 0.0
+                }
             }
-        }
         assertEquals(listOf(10, 11, 12, 99_999), sampleIndices(data, 10..99_999, 4))
         assertEquals(99_988, reads)
     }

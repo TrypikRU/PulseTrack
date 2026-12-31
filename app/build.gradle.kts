@@ -40,8 +40,14 @@ android {
         isDebuggable = false
         isProfileable = true
     }
-    sourceSets.getByName("androidTest").assets.directories.add("../core/workout/schemas")
-    sourceSets.getByName("androidTest").assets.directories.add("../core/health/schemas")
+    sourceSets
+        .getByName("androidTest")
+        .assets.directories
+        .add("../core/workout/schemas")
+    sourceSets
+        .getByName("androidTest")
+        .assets.directories
+        .add("../core/health/schemas")
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

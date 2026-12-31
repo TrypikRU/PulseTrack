@@ -26,7 +26,10 @@ internal data class ExerciseRow(
 
 internal enum class WorkoutKind { CURRENT, TEMPLATE, HISTORY }
 
-internal data class ExerciseName(val id: String, val name: String)
+internal data class ExerciseName(
+    val id: String,
+    val name: String,
+)
 
 @Entity(tableName = "workouts")
 internal data class WorkoutRow(
@@ -135,7 +138,10 @@ internal interface WorkoutDao {
     suspend fun discardCurrent()
 
     @Query("DELETE FROM workouts WHERE id = :id AND kind = :kind")
-    suspend fun deleteWorkout(id: String, kind: WorkoutKind)
+    suspend fun deleteWorkout(
+        id: String,
+        kind: WorkoutKind,
+    )
 
     @Insert
     suspend fun insertWorkout(row: WorkoutRow)
@@ -157,7 +163,9 @@ internal interface WorkoutDao {
 )
 abstract class WorkoutDatabase : RoomDatabase() {
     internal abstract fun workoutDao(): WorkoutDao
+
     internal abstract fun syncDao(): SyncDao
+
     internal abstract fun watchDao(): WatchDao
 
     companion object {
@@ -178,27 +186,32 @@ abstract class WorkoutDatabase : RoomDatabase() {
                 }
             }
 
-        val MIGRATION_2_3 = object : Migration(2, 3) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("CREATE TABLE watch_receipts (id TEXT NOT NULL PRIMARY KEY, warning TEXT)")
-                db.execSQL("CREATE TABLE watch_points (workoutId TEXT NOT NULL, time INTEGER NOT NULL, bpm INTEGER NOT NULL, PRIMARY KEY(workoutId, time))")
+        val MIGRATION_2_3 =
+            object : Migration(2, 3) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE watch_receipts (id TEXT NOT NULL PRIMARY KEY, warning TEXT)")
+                    db.execSQL(
+                        "CREATE TABLE watch_points (workoutId TEXT NOT NULL, time INTEGER NOT NULL, " +
+                            "bpm INTEGER NOT NULL, PRIMARY KEY(workoutId, time))",
+                    )
+                }
             }
-        }
 
-        val MIGRATION_1_2 = object : Migration(1, 2) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL(
-                    """CREATE TABLE sync_operations (
+        val MIGRATION_1_2 =
+            object : Migration(1, 2) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        """CREATE TABLE sync_operations (
                         kind TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL,
                         dirty INTEGER NOT NULL, payload TEXT, operationId TEXT, sentPayload TEXT,
                         conflicted INTEGER NOT NULL, remote TEXT, PRIMARY KEY(kind, id))""",
-                )
-                db.execSQL(
-                    """CREATE TABLE sync_metadata (
+                    )
+                    db.execSQL(
+                        """CREATE TABLE sync_metadata (
                         id INTEGER NOT NULL PRIMARY KEY, accountId TEXT, cursor INTEGER NOT NULL,
                         lastSuccess INTEGER, revision INTEGER NOT NULL)""",
-                )
+                    )
+                }
             }
-        }
     }
 }

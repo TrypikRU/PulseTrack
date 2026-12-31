@@ -20,14 +20,19 @@ class ChartPerformanceTest {
         val horizontal = Viewport(0.0, 86_400_000.0)
         val vertical = axisFor(149.0, integer = true)
         val canvas = Canvas(ImageBitmap(1080, 360))
-        val paint = Paint().apply {
-            strokeWidth = 9f
-            strokeCap = StrokeCap.Round
-        }
-        fun full() = samples.map {
-            Offset(horizontal.x(it.time.toDouble(), 1080f), vertical.y(it.bpm.toDouble(), 360f))
-        }
+        val paint =
+            Paint().apply {
+                strokeWidth = 9f
+                strokeCap = StrokeCap.Round
+            }
+
+        fun full() =
+            samples.map {
+                Offset(horizontal.x(it.time.toDouble(), 1080f), vertical.y(it.bpm.toDouble(), 360f))
+            }
+
         fun reduced() = pulsePoints(samples, horizontal, vertical, 1080f, 360f)
+
         fun pixels(points: List<Offset>) = points.mapTo(mutableSetOf()) { it.y.toInt() * 1081 + it.x.toInt() }
         val expected = pixels(full())
         val actual = reduced()
@@ -55,7 +60,12 @@ class ChartPerformanceTest {
                 baseline.add(measure(::full))
             }
         }
-        fun report(name: String, count: Int, runs: List<Pair<Long, Long>>) {
+
+        fun report(
+            name: String,
+            count: Int,
+            runs: List<Pair<Long, Long>>,
+        ) {
             val measured = runs.drop(3)
             val prepare = measured.map { it.first }.sorted()[4] / 1000
             val draw = measured.map { it.second }.sorted()[4] / 1000

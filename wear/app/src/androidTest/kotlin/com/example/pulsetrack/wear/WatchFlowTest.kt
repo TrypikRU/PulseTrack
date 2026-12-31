@@ -1,7 +1,11 @@
 package com.example.pulsetrack.wear
 
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.pulsetrack.watch.Frame
 import com.example.pulsetrack.watch.WatchLink
@@ -11,7 +15,10 @@ import com.example.pulsetrack.workout.toggleSet
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -31,19 +38,29 @@ class WatchFlowTest {
         val controller = app.controller
         val link = WatchLink(app, app.getString(R.string.phone_capability))
         ui.waitUntil(45_000) { controller.state.value.connected }
-        if (controller.state.value.workout?.finishedAt != null) {
+        if (controller.state.value.workout
+                ?.finishedAt != null
+        ) {
             click("watchDismiss")
             ui.waitUntil(5000) { controller.state.value.workout == null }
         }
         if (controller.state.value.workout == null) controller.start()
         ui.waitUntil(30_000) { controller.state.value.let { it.workout != null && it.pending == 0 } }
-        val id = controller.state.value.workout!!.id
+        val id =
+            controller.state.value.workout!!
+                .id
         assertEquals(id, runBlocking { link.frame() }?.plan?.current?.id)
         click("watchResume")
         click("watchComplete")
         click("watchSkip")
         controller.sample(id, System.currentTimeMillis(), 108)
-        ui.waitUntil(45_000) { controller.state.value.let { it.pending == 0 && it.average == 108 && it.workout?.restUntil == null } }
+        ui.waitUntil(45_000) {
+            controller.state.value.let {
+                it.pending == 0 &&
+                    it.average == 108 &&
+                    it.workout?.restUntil == null
+            }
+        }
         val current = runBlocking { link.frame() }?.plan?.current
         assertEquals(1, current?.completedSets)
         assertNull(current?.restUntil)

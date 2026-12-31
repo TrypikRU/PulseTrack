@@ -3,13 +3,22 @@ package com.example.pulsetrack.health
 import java.time.LocalDate
 
 enum class ActivityKind { STRENGTH, GENERAL, OTHER, UNKNOWN }
+
 enum class Confidence { HIGH, MEDIUM, LOW }
 
 enum class Metric { SESSION, HEART, STEPS, ACTIVE, TOTAL }
-enum class Availability { READY, UPDATE, UNAVAILABLE }
-data class Access(val availability: Availability, val granted: Set<Metric> = emptySet())
 
-data class Pulse(val time: Long, val bpm: Int)
+enum class Availability { READY, UPDATE, UNAVAILABLE }
+
+data class Access(
+    val availability: Availability,
+    val granted: Set<Metric> = emptySet(),
+)
+
+data class Pulse(
+    val time: Long,
+    val bpm: Int,
+)
 
 // Epoch milliseconds. offsetSeconds preserves the original wall clock when supplied.
 data class Reading(
@@ -29,7 +38,12 @@ data class Reading(
 
 interface HealthSource {
     suspend fun access(): Access
-    suspend fun read(metric: Metric, from: Long, until: Long): List<Reading>
+
+    suspend fun read(
+        metric: Metric,
+        from: Long,
+        until: Long,
+    ): List<Reading>
 }
 
 data class Indicators(
@@ -42,8 +56,18 @@ data class Indicators(
     val energyEstimated: Boolean = false,
 )
 
-data class DaySummary(val date: LocalDate, val indicators: Indicators)
-data class LocalSession(val id: String, val name: String, val start: Long, val end: Long)
+data class DaySummary(
+    val date: LocalDate,
+    val indicators: Indicators,
+)
+
+data class LocalSession(
+    val id: String,
+    val name: String,
+    val start: Long,
+    val end: Long,
+)
+
 data class Comparison(
     val local: LocalSession,
     val confidence: Confidence,

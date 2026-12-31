@@ -6,12 +6,28 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -30,39 +46,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.pulsetrack.workout.Lift
 import com.example.pulsetrack.workout.Workout
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.delay
-
-internal class ExerciseDrag(
-    private val list: LazyListState,
-    private val move: (String, String) -> Unit,
-) {
-    var origin = 0f
-    var source by mutableStateOf<String?>(null)
-    var target by mutableStateOf<String?>(null)
-    var y by mutableFloatStateOf(0f)
-
-    fun update(delta: Float) {
-        val layout = list.layoutInfo
-        y = (y + delta).coerceIn(0f, layout.viewportSize.height.toFloat())
-        val cursor = y - layout.beforeContentPadding
-        // The name and action rows bracket the exercise rows.
-        target = layout.visibleItemsInfo.firstOrNull {
-            it.index in 1 until layout.totalItemsCount - 1 &&
-                cursor >= it.offset && cursor < it.offset + it.size
-        }?.key as? String ?: target
-    }
-
-    fun finish(commit: Boolean) {
-        val from = source
-        val to = target
-        source = null
-        target = null
-        if (commit && from != null && to != null && from != to) move(from, to)
-    }
-}
 
 @Composable
 internal fun ReorderArea(
@@ -73,34 +60,40 @@ internal fun ReorderArea(
     content: @Composable (ExerciseDrag) -> Unit,
 ) {
     val change by rememberUpdatedState(onChange)
-    val drag = remember(list) {
-        ExerciseDrag(list) { from, to ->
-            change { current ->
-                val items = current.lifts.toMutableList()
-                val start = items.indexOfFirst { it.id == from }
-                val end = items.indexOfFirst { it.id == to }
-                if (start < 0 || end < 0) current else {
-                    items.add(end, items.removeAt(start))
-                    current.copy(lifts = items)
+    val drag =
+        remember(list) {
+            ExerciseDrag(list) { from, to ->
+                change { current ->
+                    val items = current.lifts.toMutableList()
+                    val start = items.indexOfFirst { it.id == from }
+                    val end = items.indexOfFirst { it.id == to }
+                    if (start < 0 || end < 0) {
+                        current
+                    } else {
+                        items.add(end, items.removeAt(start))
+                        current.copy(lifts = items)
+                    }
                 }
             }
         }
-    }
     val edge = with(LocalDensity.current) { 56.dp.toPx() }
-    Box(Modifier.fillMaxSize().clipToBounds().onGloballyPositioned {
-        drag.origin = it.positionInRoot().y
-    }) {
+    Box(
+        Modifier.fillMaxSize().clipToBounds().onGloballyPositioned {
+            drag.origin = it.positionInRoot().y
+        },
+    ) {
         content(drag)
         drag.source?.let { source ->
             LaunchedEffect(source, edge) {
                 while (drag.source == source) {
                     withFrameNanos { }
                     val bottom = list.layoutInfo.viewportSize.height - edge
-                    val speed = when {
-                        drag.y < edge -> drag.y - edge
-                        drag.y > bottom -> drag.y - bottom
-                        else -> 0f
-                    }
+                    val speed =
+                        when {
+                            drag.y < edge -> drag.y - edge
+                            drag.y > bottom -> drag.y - bottom
+                            else -> 0f
+                        }
                     if (speed != 0f) {
                         list.scrollBy(speed / 5)
                         drag.update(0f)
@@ -108,8 +101,10 @@ internal fun ReorderArea(
                 }
             }
             Surface(
-                modifier = Modifier.align(Alignment.TopCenter)
-                    .offset { IntOffset(0, (drag.y - 24.dp.toPx()).roundToInt()) },
+                modifier =
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .offset { IntOffset(0, (drag.y - 24.dp.toPx()).roundToInt()) },
                 shape = MaterialTheme.shapes.medium,
                 shadowElevation = 6.dp,
                 color = MaterialTheme.colorScheme.primary,
@@ -125,15 +120,23 @@ internal fun ReorderArea(
 }
 
 @Composable
-internal fun DragHandle(drag: ExerciseDrag, id: String, index: Int, title: String) {
+internal fun DragHandle(
+    drag: ExerciseDrag,
+    id: String,
+    index: Int,
+    title: String,
+) {
     val container = LocalPinnableContainer.current
     var top by remember { mutableFloatStateOf(0f) }
     Box(
-        Modifier.size(48.dp).testTag("dragExercise-$index")
+        Modifier
+            .size(48.dp)
+            .testTag("dragExercise-$index")
             .semantics { contentDescription = "Перетащить упражнение $title" }
             .onGloballyPositioned { top = it.positionInRoot().y }
             .pointerInput(drag, id, container) {
                 var pin: androidx.compose.ui.layout.PinnableContainer.PinnedHandle? = null
+
                 fun finish(commit: Boolean) {
                     pin?.release()
                     pin = null
@@ -169,19 +172,21 @@ internal fun SwipeSet(
     var offset by remember { mutableFloatStateOf(0f) }
     val latestToggle by rememberUpdatedState(toggle)
     val translation by animateFloatAsState(offset, tween(if (offset == 0f) 160 else 0))
-    Box(Modifier.fillMaxWidth().clipToBounds().testTag(tag).pointerInput(active) {
-        if (!active) return@pointerInput
-        val threshold = 64.dp.toPx()
-        detectHorizontalDragGestures(
-            onDragEnd = {
-                if (abs(offset) >= threshold) latestToggle()
-                offset = 0f
-            },
-            onDragCancel = { offset = 0f },
-        ) { _, delta ->
-            offset = (offset + delta).coerceIn(-2 * threshold, 2 * threshold)
-        }
-    }) {
+    Box(
+        Modifier.fillMaxWidth().clipToBounds().testTag(tag).pointerInput(active) {
+            if (!active) return@pointerInput
+            val threshold = 64.dp.toPx()
+            detectHorizontalDragGestures(
+                onDragEnd = {
+                    if (abs(offset) >= threshold) latestToggle()
+                    offset = 0f
+                },
+                onDragCancel = { offset = 0f },
+            ) { _, delta ->
+                offset = (offset + delta).coerceIn(-2 * threshold, 2 * threshold)
+            }
+        },
+    ) {
         if (abs(translation) > 40f) {
             Text(
                 if (done) "↶" else "✓",
@@ -198,7 +203,11 @@ internal fun SwipeSet(
 }
 
 @Composable
-internal fun RestProgress(remaining: Long, seconds: Int, deadline: Long?) = key(deadline) {
+internal fun RestProgress(
+    remaining: Long,
+    seconds: Int,
+    deadline: Long?,
+) = key(deadline) {
     val total = remember { (seconds * 1000L).coerceAtLeast(remaining) }
     val progress by produceState(remaining / total.toFloat()) {
         while (value > 0f) {

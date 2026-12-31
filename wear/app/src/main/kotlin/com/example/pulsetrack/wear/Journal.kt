@@ -1,9 +1,23 @@
 package com.example.pulsetrack.wear
 
 import com.example.pulsetrack.watch.Frame
-import com.example.pulsetrack.workout.*
+import com.example.pulsetrack.workout.Lift
+import com.example.pulsetrack.workout.LiftSet
+import com.example.pulsetrack.workout.MAX_BPM
+import com.example.pulsetrack.workout.PhonePlan
+import com.example.pulsetrack.workout.WatchAction
+import com.example.pulsetrack.workout.WatchCommand
+import com.example.pulsetrack.workout.WatchPoint
+import com.example.pulsetrack.workout.Workout
+import com.example.pulsetrack.workout.completedSets
+import com.example.pulsetrack.workout.finishAt
+import com.example.pulsetrack.workout.toggleSet
+import com.example.pulsetrack.workout.totalSets
 import kotlinx.serialization.Serializable
 import java.util.UUID
+
+private const val DEFAULT_SET_COUNT = 3
+private const val PULSE_BATCH_SIZE = 15
 
 @Serializable
 internal data class Journal(
@@ -20,22 +34,38 @@ internal data class Journal(
 ) {
     fun start(now: Long): Journal {
         if (workout?.startedAt != null || workout?.totalSets == 0 || workout?.name?.isBlank() == true) return this
-        val draft = workout ?: Workout(name = "Приседания",
-            lifts = listOf(Lift(exerciseId = "squat", sets = List(3) { LiftSet() })))
+        val draft =
+            workout ?: Workout(
+                name = "Приседания",
+                lifts = listOf(Lift(exerciseId = "squat", sets = List(DEFAULT_SET_COUNT) { LiftSet() })),
+            )
         val active = draft.copy(startedAt = now)
-        return copy(workout = active, standalone = workout == null, warning = null,
-            names = if (workout == null) mapOf("squat" to draft.name) else names)
-            .append(WatchAction.START, now, snapshot = active)
+        return copy(
+            workout = active,
+            standalone = workout == null,
+            warning = null,
+            names = if (workout == null) mapOf("squat" to draft.name) else names,
+        ).append(WatchAction.START, now, snapshot = active)
     }
 
-    fun complete(id: String, now: Long): Journal {
+    fun complete(
+        id: String,
+        now: Long,
+    ): Journal {
         val active = workout ?: return this
-        if (active.startedAt == null || active.finishedAt != null ||
-            active.lifts.none { lift -> lift.sets.any { it.id == id && !it.done } }) return this
+        if (active.startedAt == null ||
+            active.finishedAt != null ||
+            active.lifts.none { lift -> lift.sets.any { it.id == id && !it.done } }
+        ) {
+            return this
+        }
         return copy(workout = active.toggleSet(id, now)).append(WatchAction.COMPLETE, now, id)
     }
 
-    fun skip(setId: String?, now: Long): Journal {
+    fun skip(
+        setId: String?,
+        now: Long,
+    ): Journal {
         if (setId == null || workout?.restSetId != setId) return this
         return copy(workout = workout.copy(restUntil = null, restSetId = null))
             .append(WatchAction.SKIP, now, setId)
@@ -48,12 +78,27 @@ internal data class Journal(
         return flush().copy(workout = finished).append(WatchAction.FINISH, now, snapshot = finished)
     }
 
-    fun sample(id: String, point: WatchPoint): Journal {
-        if (workout?.id != id || workout.finishedAt != null || point.time < (workout.startedAt ?: return this)
-            || point.time <= (last?.time ?: 0) || point.bpm !in 1..300) return this
-        val next = copy(last = point, count = count + 1, sum = sum + point.bpm,
-            maximum = maxOf(maximum ?: 0, point.bpm), buffer = buffer + point)
-        return if (next.buffer.size >= 15 || next.count == 1) next.flush() else next
+    fun sample(
+        id: String,
+        point: WatchPoint,
+    ): Journal {
+        if (workout?.id != id ||
+            workout.finishedAt != null ||
+            point.time < (workout.startedAt ?: return this) ||
+            point.time <= (last?.time ?: 0) ||
+            point.bpm !in 1..MAX_BPM
+        ) {
+            return this
+        }
+        val next =
+            copy(
+                last = point,
+                count = count + 1,
+                sum = sum + point.bpm,
+                maximum = maxOf(maximum ?: 0, point.bpm),
+                buffer = buffer + point,
+            )
+        return if (next.buffer.size >= PULSE_BATCH_SIZE || next.count == 1) next.flush() else next
     }
 
     private fun flush(): Journal {
@@ -61,10 +106,27 @@ internal data class Journal(
         return append(WatchAction.PULSE, time, points = buffer).copy(buffer = emptyList())
     }
 
-    private fun append(action: WatchAction, now: Long, setId: String? = null,
-        snapshot: Workout? = null, points: List<WatchPoint> = emptyList()): Journal =
-        copy(queue = queue + WatchCommand(UUID.randomUUID().toString(), requireNotNull(workout).id,
-            action, now, setId, points, snapshot, standalone))
+    private fun append(
+        action: WatchAction,
+        now: Long,
+        setId: String? = null,
+        snapshot: Workout? = null,
+        points: List<WatchPoint> = emptyList(),
+    ): Journal =
+        copy(
+            queue =
+                queue +
+                    WatchCommand(
+                        UUID.randomUUID().toString(),
+                        requireNotNull(workout).id,
+                        action,
+                        now,
+                        setId,
+                        points,
+                        snapshot,
+                        standalone,
+                    ),
+        )
 
     fun receive(frame: Frame): Journal {
         val ack = frame.receipt?.takeIf { it.id == queue.firstOrNull()?.id }

@@ -66,45 +66,27 @@ jobs:
       - name: Scan Kotlin sources and Gradle scripts
         shell: bash
         run: |
-          scan() {
-            # Only the documented findings codes are allowed alongside a valid report.
-            java -jar "$RUNNER_TEMP/ktlint.jar" --reporter=checkstyle,output=ktlint.xml \
-              '**/*.kt' '**/*.kts' || test "$?" -eq 1
-            java -jar "$RUNNER_TEMP/detekt.jar" --input . --report xml:detekt.xml \
+          detekt() {
+            java -jar "$RUNNER_TEMP/detekt.jar" --input . --build-upon-default-config \
+              --config "$GITHUB_WORKSPACE/config/detekt.yml" --report xml:detekt.xml \
               > detekt.log || test "$?" -eq 2
           }
-          scan
+          java -jar "$RUNNER_TEMP/ktlint.jar" --reporter=checkstyle,output=ktlint.xml \
+            '**/*.kt' '**/*.kts' || test "$?" -eq 1
+          detekt
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             mkdir "$RUNNER_TEMP/base"
-            git archive HEAD^1 | tar -x -C "$RUNNER_TEMP/base"
-            (cd "$RUNNER_TEMP/base" && scan)
+            git archive HEAD^1 -- '*.kt' '*.kts' | tar -x -C "$RUNNER_TEMP/base"
+            # Compare method lengths using the same wrapping rules in both trees.
+            if ! git diff --quiet HEAD^1 HEAD -- .editorconfig; then
+              cp .editorconfig "$RUNNER_TEMP/base/"
+              (cd "$RUNNER_TEMP/base" && { java -jar "$RUNNER_TEMP/ktlint.jar" -F \
+                '**/*.kt' '**/*.kts' > format.log || test "$?" -eq 1; })
+            fi
+            (cd "$RUNNER_TEMP/base" && detekt)
           fi
-      - name: Reject new PR findings and summarize all findings
-        shell: python
-        run: |
-          import os
-          from collections import Counter
-          from pathlib import Path
-          import xml.etree.ElementTree as ET
-
-          def findings(root, tool):
-              report = ET.parse(root / f"{tool}.xml")
-              return Counter(
-                  (os.path.relpath(root / file.attrib["name"], root),
-                   error.attrib["source"], error.attrib["message"])
-                  for file in report.iter("file") for error in file.iter("error")
-              )
-
-          failed = False
-          for tool in ("ktlint", "detekt"):
-              current = findings(Path.cwd(), tool)
-              print(f"{tool}: {current.total()} findings")
-              if os.environ["GITHUB_EVENT_NAME"] == "pull_request":
-                  added = current - findings(Path(os.environ["RUNNER_TEMP"]) / "base", tool)
-                  for (path, rule, message), count in added.items():
-                      print(f"{path} {rule} (+{count}) {message}")
-                  failed |= bool(added)
-          raise SystemExit(int(failed))
+      - name: Enforce formatting and check Detekt regressions
+        run: python3 .github/scripts/check_kotlin.py
       - uses: actions/upload-artifact@v6
         if: always()
         with:

@@ -1,12 +1,24 @@
 package com.example.pulsetrack.workout
 
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class WorkoutRulesTest {
-    private val session = Workout(name = "Сила", startedAt = 1000,
-        lifts = listOf(Lift(exerciseId = "bench", restSeconds = 60,
-            sets = listOf(LiftSet("a", 8, 22.5), LiftSet("b", 6, 25.0)))))
+    private val session =
+        Workout(
+            name = "Сила",
+            startedAt = 1000,
+            lifts =
+                listOf(
+                    Lift(
+                        exerciseId = "bench",
+                        restSeconds = 60,
+                        sets = listOf(LiftSet("a", 8, 22.5), LiftSet("b", 6, 25.0)),
+                    ),
+                ),
+        )
 
     @Test fun restFollowsLastCompletedSet() {
         val both = session.toggleSet("a", 2000).toggleSet("b", 3000)
@@ -31,16 +43,43 @@ class WorkoutRulesTest {
         val plan = session.toggleSet("a", 2000).asPlan()
         assertNotEquals(session.id, plan.id)
         assertNotEquals(session.lifts.first().id, plan.lifts.first().id)
-        assertNotEquals("a", plan.lifts.first().sets.first().id)
-        assertEquals(22.5, plan.lifts.first().sets.first().kg, 0.001)
+        assertNotEquals(
+            "a",
+            plan.lifts
+                .first()
+                .sets
+                .first()
+                .id,
+        )
+        assertEquals(
+            22.5,
+            plan.lifts
+                .first()
+                .sets
+                .first()
+                .kg,
+            0.001,
+        )
         assertNull(plan.startedAt)
         assertNull(plan.restUntil)
         assertEquals(0, plan.completedSets)
-        assertEquals(plan, plan.toggleSet(plan.lifts.first().sets.first().id, 1000))
+        assertEquals(
+            plan,
+            plan.toggleSet(
+                plan.lifts
+                    .first()
+                    .sets
+                    .first()
+                    .id,
+                1000,
+            ),
+        )
     }
 
     @Test(expected = IllegalArgumentException::class)
-    fun noEmptyHistory() { session.finishAt(3000) }
+    fun noEmptyHistory() {
+        session.finishAt(3000)
+    }
 
     @Test fun fractionalLoadsAreExactInSummary() {
         val lift = Lift(exerciseId = "bench", sets = listOf(LiftSet(reps = 3, kg = 0.1, done = true)))

@@ -1,16 +1,39 @@
 package com.example.pulsetrack
 
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import com.example.pulsetrack.workout.*
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import com.example.pulsetrack.workout.completedSets
+import com.example.pulsetrack.workout.totalSets
+import com.example.pulsetrack.workout.volumeKg
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.withTimeout
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
+import kotlin.time.Duration.Companion.seconds
 
 class TrainingFlowTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
@@ -22,7 +45,9 @@ class TrainingFlowTest {
         return compose.onNodeWithTag(tag)
     }
 
-    private fun click(tag: String) { node(tag).performClick() }
+    private fun click(tag: String) {
+        node(tag).performClick()
+    }
 
     @Test fun rapidCatalogInputKeepsOnlyLatestQueryAfterRotation() {
         click("tab/workouts")
@@ -88,9 +113,12 @@ class TrainingFlowTest {
         node("skipRest").assertIsDisplayed()
         click("finishWorkout")
         click("confirmWorkout")
-        val saved = runBlocking {
-            withTimeout(8.seconds) { store.data.first { it.current == null && it.history.firstOrNull()?.name == "Грудь" } }
-        }
+        val saved =
+            runBlocking {
+                withTimeout(
+                    8.seconds,
+                ) { store.data.first { it.current == null && it.history.firstOrNull()?.name == "Грудь" } }
+            }
         assertNull(saved.current)
         assertEquals(340.0, saved.history.first().volumeKg, 0.001)
         assertEquals(2, saved.history.first().totalSets)
@@ -106,8 +134,13 @@ class TrainingFlowTest {
         node("search").performTextReplacement("Приседания")
         click("exercise/squat")
         val source = node("dragExercise-0")
-        val delta = node("dragExercise-1").fetchSemanticsNode().boundsInRoot.center.y -
-            source.fetchSemanticsNode().boundsInRoot.center.y
+        val delta =
+            node("dragExercise-1")
+                .fetchSemanticsNode()
+                .boundsInRoot.center.y -
+                source
+                    .fetchSemanticsNode()
+                    .boundsInRoot.center.y
         source.performTouchInput { swipe(center, center.copy(y = center.y + delta + 60f), 500) }
         node("expandExercise-0").assertTextContains("Приседания", substring = true)
         click("toggleSet-0-0")
@@ -125,13 +158,26 @@ class TrainingFlowTest {
         val name = "Тяга с резинкой"
         node("exerciseName").performTextReplacement(name)
         click("createExercise")
-        val item = runBlocking {
-            withTimeout(8.seconds) { store.data.first { data -> data.exercises.any { it.custom && it.name == name } } }
-        }.exercises.single { it.custom && it.name == name }
+        val item =
+            runBlocking {
+                withTimeout(8.seconds) {
+                    store.data.first { data ->
+                        data.exercises.any { it.custom && it.name == name }
+                    }
+                }
+            }.exercises.single { it.custom && it.name == name }
         click("favorite/${item.id}")
         compose.onNodeWithText("★ Избранное").performClick()
         node("exercise/${item.id}").performClick()
         compose.onNodeWithText("История подходов").assertIsDisplayed()
-        assertTrue(runBlocking { store.data.first().exercises.first { it.id == item.id }.favorite })
+        assertTrue(
+            runBlocking {
+                store.data
+                    .first()
+                    .exercises
+                    .first { it.id == item.id }
+                    .favorite
+            },
+        )
     }
 }

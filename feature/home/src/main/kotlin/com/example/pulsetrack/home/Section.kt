@@ -8,7 +8,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 
-enum class Section(val label: String, val icon: ImageVector) {
+private const val ICON_SIZE = 24
+
+enum class Section(
+    val label: String,
+    val icon: ImageVector,
+) {
     Overview(
         "Обзор",
         sectionIcon("Pulse", "M2 13H7L10 4L14 20L17 11L19 13H22"),
@@ -36,13 +41,16 @@ enum class Section(val label: String, val icon: ImageVector) {
     ),
 }
 
-private fun sectionIcon(name: String, path: String): ImageVector =
-    ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
+private fun sectionIcon(
+    name: String,
+    path: String,
+): ImageVector =
+    ImageVector
+        .Builder(name, ICON_SIZE.dp, ICON_SIZE.dp, ICON_SIZE.toFloat(), ICON_SIZE.toFloat())
         .addPath(
             pathData = PathParser().parsePathString(path).toNodes(),
             stroke = SolidColor(Color.Black),
             strokeLineWidth = 2f,
             strokeLineCap = StrokeCap.Round,
             strokeLineJoin = StrokeJoin.Round,
-        )
-        .build()
+        ).build()

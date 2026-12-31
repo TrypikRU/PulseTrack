@@ -35,25 +35,35 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun SectionScreen(section: Section, modifier: Modifier = Modifier) {
+fun SectionScreen(
+    section: Section,
+    modifier: Modifier = Modifier,
+) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
-    val (title, description) = when (section) {
-        Section.Overview -> "Пока нет активности" to
-            "После первой тренировки здесь появится сводка за неделю."
-        Section.Workouts -> "Тренировок пока нет" to
-            "Здесь будут храниться ваши тренировки, упражнения и подходы."
-        Section.Statistics -> "Пока мало данных" to
-            "Когда появятся записи тренировок, вы сможете сравнивать нагрузку по неделям."
-        Section.Settings -> "Системная тема" to
-            "PulseTrack использует светлую или тёмную тему в зависимости от настроек телефона."
-    }
+    val (title, description) =
+        when (section) {
+            Section.Overview ->
+                "Пока нет активности" to
+                    "После первой тренировки здесь появится сводка за неделю."
+            Section.Workouts ->
+                "Тренировок пока нет" to
+                    "Здесь будут храниться ваши тренировки, упражнения и подходы."
+            Section.Statistics ->
+                "Пока мало данных" to
+                    "Когда появятся записи тренировок, вы сможете сравнивать нагрузку по неделям."
+            Section.Settings ->
+                "Системная тема" to
+                    "PulseTrack использует светлую или тёмную тему в зависимости от настроек телефона."
+        }
 
     key(section) {
         Column(
-            modifier = modifier.fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 20.dp),
+            modifier =
+                modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
@@ -121,13 +131,21 @@ private fun TrackArtwork(section: Section) {
                         )
                     }
                     drawArc(
-                        colors.primary, 105f, 104f, false,
-                        Offset(20f, 28f), Size(144f, 144f),
+                        colors.primary,
+                        105f,
+                        104f,
+                        false,
+                        Offset(20f, 28f),
+                        Size(144f, 144f),
                         style = Stroke(7f, cap = StrokeCap.Round),
                     )
                     drawArc(
-                        colors.secondary, -60f, 98f, false,
-                        Offset(146f, 38f), Size(124f, 124f),
+                        colors.secondary,
+                        -60f,
+                        98f,
+                        false,
+                        Offset(146f, 38f),
+                        Size(124f, 124f),
                         style = Stroke(7f, cap = StrokeCap.Round),
                     )
                     drawCircle(colors.tertiary, 6f, Offset(198f, 182f))

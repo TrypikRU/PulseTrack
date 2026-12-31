@@ -150,9 +150,15 @@ class SyncStore(
         keepLocal: Boolean,
     ): Boolean =
         db.withTransaction {
-            val (kind, id, local, remote) = conflict
+            val kind = conflict.kind
+            val id = conflict.id
             val row = dao.find(kind, id) ?: return@withTransaction false
-            if (!row.conflicted || row.payload != local || row.remote != remote) return@withTransaction false
+            if (!row.conflicted ||
+                row.payload != conflict.local ||
+                row.remote != conflict.remote
+            ) {
+                return@withTransaction false
+            }
             val clean = SyncOperation(kind, id, row.version)
             if (keepLocal) {
                 dao.save(clean.copy(dirty = true, payload = row.payload))

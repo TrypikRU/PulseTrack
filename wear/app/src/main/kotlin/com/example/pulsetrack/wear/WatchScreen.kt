@@ -89,48 +89,63 @@ internal fun WatchScreen(
     BackHandler(enabled = confirm) { confirming = null }
     MaterialTheme {
         when {
-            workout?.finishedAt != null -> WatchPage {
-                SyncStatus(state, retry)
-                Summary(workout, state)
-                Action("Готово", "watchDismiss", state.ready, click = dismiss)
-            }
-            confirm -> WatchPage {
-                Heading("Завершить тренировку?")
-                Caption("Подходы · ${workout.completedSets} из ${workout.totalSets}")
-                Action("Завершить", "watchConfirm", state.ready && workout.completedSets > 0, Rose) {
-                    confirming = null
-                    finish()
+            workout?.finishedAt != null ->
+                WatchPage {
+                    SyncStatus(state, retry)
+                    Summary(workout, state)
+                    Action("Готово", "watchDismiss", state.ready, click = dismiss)
                 }
-                Action("Назад", "watchCancel", color = Surface) { confirming = null }
-            }
-            showActive -> ActiveWorkout(
-                workout, state, complete, skip, { confirming = workout.id }, permissions, retry
-            )
-            else -> WatchPage {
-                Heading("PulseTrack")
-                Connection(state.connected)
-                if (active) {
-                    Caption(workout.name, Color.White)
+            confirm ->
+                WatchPage {
+                    Heading("Завершить тренировку?")
                     Caption("Подходы · ${workout.completedSets} из ${workout.totalSets}")
-                    Action("Продолжить", "watchResume", state.ready) { openedId = workout.id }
-                } else {
-                    Caption(workout?.name ?: "Приседания · 3 × 10", Color.White)
-                    Action("Начать", "watchStart", state.ready && workout?.totalSets != 0 && workout?.name?.isBlank() != true) {
-                        starting = true
-                        start()
+                    Action("Завершить", "watchConfirm", state.ready && workout.completedSets > 0, Rose) {
+                        confirming = null
+                        finish()
                     }
-                    when {
-                        workout == null -> Caption("Или выберите план на телефоне")
-                        workout.name.isBlank() -> Caption("Назовите план на телефоне", Rose)
-                        workout.totalSets == 0 -> Caption("Добавьте подходы на телефоне", Rose)
-                        else -> workout.lifts.forEach { lift ->
-                            Caption("${state.exercise(lift.exerciseId)} · подходов ${lift.sets.size}")
+                    Action("Назад", "watchCancel", color = Surface) { confirming = null }
+                }
+            showActive ->
+                ActiveWorkout(
+                    workout,
+                    state,
+                    complete,
+                    skip,
+                    { confirming = workout.id },
+                    permissions,
+                    retry,
+                )
+            else ->
+                WatchPage {
+                    Heading("PulseTrack")
+                    Connection(state.connected)
+                    if (active) {
+                        Caption(workout.name, Color.White)
+                        Caption("Подходы · ${workout.completedSets} из ${workout.totalSets}")
+                        Action("Продолжить", "watchResume", state.ready) { openedId = workout.id }
+                    } else {
+                        Caption(workout?.name ?: "Приседания · 3 × 10", Color.White)
+                        Action(
+                            "Начать",
+                            "watchStart",
+                            state.ready && workout?.totalSets != 0 && workout?.name?.isBlank() != true,
+                        ) {
+                            starting = true
+                            start()
+                        }
+                        when {
+                            workout == null -> Caption("Или выберите план на телефоне")
+                            workout.name.isBlank() -> Caption("Назовите план на телефоне", Rose)
+                            workout.totalSets == 0 -> Caption("Добавьте подходы на телефоне", Rose)
+                            else ->
+                                workout.lifts.forEach { lift ->
+                                    Caption("${state.exercise(lift.exerciseId)} · подходов ${lift.sets.size}")
+                                }
                         }
                     }
+                    SyncStatus(state, retry)
+                    SensorStatus(state, permissions)
                 }
-                SyncStatus(state, retry)
-                SensorStatus(state, permissions)
-            }
         }
     }
 }
@@ -168,8 +183,11 @@ private fun ActiveWorkout(
                 RestClock(remaining, rest?.restSeconds ?: 0)
                 Action("Пропустить", "watchSkip", state.ready, click = skip)
             }
-            Caption("♥ ${state.bpm ?: "—"}  ·  $elapsed", Rose,
-                "Пульс ${state.bpm?.let { "$it ударов в минуту" } ?: "недоступен"}. Длительность $elapsed")
+            Caption(
+                "♥ ${state.bpm ?: "—"}  ·  $elapsed",
+                Rose,
+                "Пульс ${state.bpm?.let { "$it ударов в минуту" } ?: "недоступен"}. Длительность $elapsed",
+            )
             if (lift != null && set != null) {
                 if (remaining > 0) Caption("Далее", Mint)
                 Heading(state.exercise(lift.exerciseId))
@@ -177,15 +195,18 @@ private fun ActiveWorkout(
                 Caption("${set.reps} × ${weightText(set.kg)} кг", Mint)
                 if (remaining <= 0) {
                     Action("Выполнено", "watchComplete", state.ready) { complete(set.id) }
-                    val next = workout.lifts.firstOrNull { item ->
-                        item.sets.any { !it.done && it.id != set.id }
-                    }
-                    Caption(when {
-                        next == null -> "Далее · завершение"
-                        lift.restSeconds > 0 -> "Далее · отдых ${durationText(lift.restSeconds.toLong())}"
-                        next == lift -> "Далее · следующий подход"
-                        else -> "Далее · ${state.exercise(next.exerciseId)}"
-                    })
+                    val next =
+                        workout.lifts.firstOrNull { item ->
+                            item.sets.any { !it.done && it.id != set.id }
+                        }
+                    Caption(
+                        when {
+                            next == null -> "Далее · завершение"
+                            lift.restSeconds > 0 -> "Далее · отдых ${durationText(lift.restSeconds.toLong())}"
+                            next == lift -> "Далее · следующий подход"
+                            else -> "Далее · ${state.exercise(next.exerciseId)}"
+                        },
+                    )
                 }
             } else {
                 Heading("Подходы выполнены")
@@ -199,7 +220,10 @@ private fun ActiveWorkout(
 }
 
 @Composable
-private fun RestClock(remaining: Long, seconds: Int) {
+private fun RestClock(
+    remaining: Long,
+    seconds: Int,
+) {
     val diameter = with(LocalDensity.current) { 94.sp.toDp().coerceAtLeast(94.dp) }
     Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 4.dp).size(diameter)) {
         Canvas(Modifier.fillMaxSize()) {
@@ -216,7 +240,10 @@ private fun RestClock(remaining: Long, seconds: Int) {
 }
 
 @Composable
-private fun Summary(workout: Workout, state: WatchState) {
+private fun Summary(
+    workout: Workout,
+    state: WatchState,
+) {
     Heading("Итоги")
     val end = requireNotNull(workout.finishedAt)
     Heading(durationText((end - (workout.startedAt ?: end)) / 1000))
@@ -240,7 +267,10 @@ private fun Connection(connected: Boolean) {
 }
 
 @Composable
-private fun SyncStatus(state: WatchState, retry: () -> Unit) {
+private fun SyncStatus(
+    state: WatchState,
+    retry: () -> Unit,
+) {
     state.conflict?.let { Caption(it, Rose) }
     if (state.pending > 0) {
         Caption("В очереди · ${state.pending}")
@@ -249,7 +279,10 @@ private fun SyncStatus(state: WatchState, retry: () -> Unit) {
 }
 
 @Composable
-private fun SensorStatus(state: WatchState, permissions: () -> Unit) {
+private fun SensorStatus(
+    state: WatchState,
+    permissions: () -> Unit,
+) {
     if (state.sensor.isNotBlank()) Caption(state.sensor)
     Action("Разрешения", "watchPermissions", state.ready, Surface, permissions)
 }
@@ -260,13 +293,16 @@ private fun WatchPage(content: @Composable () -> Unit) {
     val focus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     Column(
-        Modifier.fillMaxSize().background(Color.Black)
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
             .onRotaryScrollEvent {
                 scope.launch { scroll.scrollBy(it.verticalScrollPixels) }
                 true
-            }
-            .focusRequester(focus).focusable()
-            .verticalScroll(scroll).padding(vertical = 28.dp),
+            }.focusRequester(focus)
+            .focusable()
+            .verticalScroll(scroll)
+            .padding(vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
     ) { content() }
@@ -285,25 +321,50 @@ private fun Action(
         onClick = click,
         enabled = enabled,
         modifier = Modifier.fillMaxWidth(.8f).heightIn(min = 48.dp).testTag(tag),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = color,
-            contentColor = if (color == Surface) Color.White else Color.Black,
-        ),
+        colors =
+            ButtonDefaults.buttonColors(
+                containerColor = color,
+                contentColor = if (color == Surface) Color.White else Color.Black,
+            ),
     ) {
-        Text(title, Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
-            fontSize = 14.sp, lineHeight = 17.sp, maxLines = 2)
+        Text(
+            title,
+            Modifier.fillMaxWidth(),
+            textAlign = TextAlign.Center,
+            fontSize = 14.sp,
+            lineHeight = 17.sp,
+            maxLines = 2,
+        )
     }
 }
 
 @Composable
 private fun Heading(value: String) {
-    Text(value, Modifier.fillMaxWidth(.8f), color = Color.White, textAlign = TextAlign.Center,
-        fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 21.sp)
+    Text(
+        value,
+        Modifier.fillMaxWidth(.8f),
+        color = Color.White,
+        textAlign = TextAlign.Center,
+        fontWeight = FontWeight.Bold,
+        fontSize = 18.sp,
+        lineHeight = 21.sp,
+    )
 }
 
 @Composable
-private fun Caption(value: String, color: Color = Secondary, description: String? = null) {
-    Text(value, Modifier.fillMaxWidth(.8f).semantics {
-        if (description != null) contentDescription = description
-    }, color = color, textAlign = TextAlign.Center, fontSize = 14.sp, lineHeight = 17.sp)
+private fun Caption(
+    value: String,
+    color: Color = Secondary,
+    description: String? = null,
+) {
+    Text(
+        value,
+        Modifier.fillMaxWidth(.8f).semantics {
+            if (description != null) contentDescription = description
+        },
+        color = color,
+        textAlign = TextAlign.Center,
+        fontSize = 14.sp,
+        lineHeight = 17.sp,
+    )
 }

@@ -1,18 +1,25 @@
 package com.example.pulsetrack.health
 
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IndicatorsTest {
     private val session = Reading("session", Metric.SESSION, SAMSUNG, null, 0, 1_240_000, 0)
-    private val training = session.copy(
-        id = "watch", metric = Metric.HEART,
-        samples = List(124) { Pulse(it * 10_000L, 110 + it % 20) },
-    )
-    private val background = training.copy(
-        id = "background", start = -60_000, end = 86_400_000,
-        samples = listOf(Pulse(120_000, 72), Pulse(525_000, 75)),
-    )
+    private val training =
+        session.copy(
+            id = "watch",
+            metric = Metric.HEART,
+            samples = List(124) { Pulse(it * 10_000L, 110 + it % 20) },
+        )
+    private val background =
+        training.copy(
+            id = "background",
+            start = -60_000,
+            end = 86_400_000,
+            samples = listOf(Pulse(120_000, 72), Pulse(525_000, 75)),
+        )
 
     @Test fun workoutAndDayKeep124TrainingSamplesWithoutTwoOverlappingReadings() {
         val rows = listOf(background, session, training, training)
@@ -23,10 +30,12 @@ class IndicatorsTest {
     }
 
     @Test fun nearMatchFillsOnlyRealGapAndHandlesMidnight() {
-        val partial = training.copy(
-            start = -20_000, end = session.end + 30_000,
-            samples = training.samples.filterNot { it.time in 450_000L..600_000L },
-        )
+        val partial =
+            training.copy(
+                start = -20_000,
+                end = session.end + 30_000,
+                samples = training.samples.filterNot { it.time in 450_000L..600_000L },
+            )
         val rows = listOf(session, partial, background.copy(samples = listOf(Pulse(121_000, 72), Pulse(525_000, 75))))
         val workout = rows.indicators(0, session.end, session)
         assertEquals(1, workout.backgroundPulseCount)

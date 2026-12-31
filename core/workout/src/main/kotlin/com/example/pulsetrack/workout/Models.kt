@@ -1,10 +1,10 @@
 package com.example.pulsetrack.workout
 
-import java.util.UUID
-import java.util.Locale
-import java.math.BigDecimal
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.Serializable
+import java.math.BigDecimal
+import java.util.Locale
+import java.util.UUID
 
 private fun newId() = UUID.randomUUID().toString()
 
@@ -54,23 +54,42 @@ data class TrainingData(
 
 interface WorkoutStore {
     val data: Flow<TrainingData>
+
     suspend fun seed()
+
     suspend fun saveExercise(exercise: Exercise)
+
     suspend fun saveCurrent(workout: Workout)
+
     suspend fun discardCurrent()
+
     suspend fun saveTemplate(workout: Workout)
+
     suspend fun deleteTemplate(id: String)
+
     suspend fun finish(workout: Workout)
 
     // A null replacement discards the session. A finished replacement archives it.
-    suspend fun replaceCurrent(expected: Workout?, replacement: Workout?): Boolean
+    suspend fun replaceCurrent(
+        expected: Workout?,
+        replacement: Workout?,
+    ): Boolean
 }
 
-fun weightText(kg: Double): String = BigDecimal.valueOf(kg).stripTrailingZeros()
-    .toPlainString().replace('.', ',')
+fun weightText(kg: Double): String =
+    BigDecimal
+        .valueOf(kg)
+        .stripTrailingZeros()
+        .toPlainString()
+        .replace('.', ',')
+
+private const val SECONDS_PER_MINUTE = 60
+private const val MINUTES_PER_HOUR = 60
+private const val SECONDS_PER_HOUR = MINUTES_PER_HOUR * SECONDS_PER_MINUTE
 
 fun durationText(seconds: Long): String {
     val time = seconds.coerceAtLeast(0)
-    val minutesAndSeconds = String.format(Locale.ROOT, "%02d:%02d", time / 60 % 60, time % 60)
-    return if (time < 3600) minutesAndSeconds else "${time / 3600}:$minutesAndSeconds"
+    val minutes = time / SECONDS_PER_MINUTE % MINUTES_PER_HOUR
+    val minutesAndSeconds = String.format(Locale.ROOT, "%02d:%02d", minutes, time % SECONDS_PER_MINUTE)
+    return if (time < SECONDS_PER_HOUR) minutesAndSeconds else "${time / SECONDS_PER_HOUR}:$minutesAndSeconds"
 }

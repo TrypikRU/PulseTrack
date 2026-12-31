@@ -2,23 +2,40 @@ package com.example.pulsetrack.workout.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.pulsetrack.workout.*
+import com.example.pulsetrack.workout.Exercise
+import com.example.pulsetrack.workout.Lift
+import com.example.pulsetrack.workout.TrainingData
+import com.example.pulsetrack.workout.Workout
+import com.example.pulsetrack.workout.WorkoutStore
+import com.example.pulsetrack.workout.asPlan
+import com.example.pulsetrack.workout.finishAt
+import com.example.pulsetrack.workout.toggleSet
+import com.example.pulsetrack.workout.withValidRest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 internal enum class SaveStatus { Ready, Saving, Closing, Unsaved }
 
-class WorkoutViewModel(private val store: WorkoutStore) : ViewModel() {
+class WorkoutViewModel(
+    private val store: WorkoutStore,
+) : ViewModel() {
     private val state = MutableStateFlow<TrainingData?>(null)
     val data = state.asStateFlow()
-    private val notices = MutableSharedFlow<String>(
-        extraBufferCapacity = 4, onBufferOverflow = BufferOverflow.DROP_OLDEST,
-    )
+    private val notices =
+        MutableSharedFlow<String>(
+            extraBufferCapacity = 4,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
     val messages = notices.asSharedFlow()
     private val status = MutableStateFlow(SaveStatus.Ready)
     internal val saveStatus = status.asStateFlow()
@@ -28,33 +45,37 @@ class WorkoutViewModel(private val store: WorkoutStore) : ViewModel() {
     private var observing: Job? = null
     private var revision = 0L
     private var persisted: Workout? = null
+
     // Room may deliver an older snapshot after the suspending write has returned.
     private var awaitingSnapshot = false
 
-    init { load() }
+    init {
+        load()
+    }
 
     fun load() {
         observing?.cancel()
         failure.value = false
-        observing = viewModelScope.launch {
-            try {
-                store.seed()
-                store.data.collect { snapshot ->
-                    val local = state.value?.current
-                    if (snapshot.current == local) awaitingSnapshot = false
-                    if (awaitingSnapshot || status.value != SaveStatus.Ready) {
-                        state.value = snapshot.copy(current = local)
-                    } else {
-                        persisted = snapshot.current
-                        state.value = snapshot
+        observing =
+            viewModelScope.launch {
+                try {
+                    store.seed()
+                    store.data.collect { snapshot ->
+                        val local = state.value?.current
+                        if (snapshot.current == local) awaitingSnapshot = false
+                        if (awaitingSnapshot || status.value != SaveStatus.Ready) {
+                            state.value = snapshot.copy(current = local)
+                        } else {
+                            persisted = snapshot.current
+                            state.value = snapshot
+                        }
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    failure.value = true
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                failure.value = true
             }
-        }
     }
 
     private fun write(
@@ -120,10 +141,15 @@ class WorkoutViewModel(private val store: WorkoutStore) : ViewModel() {
     }
 
     fun toggle(setId: String) = change { it.toggleSet(setId, System.currentTimeMillis()) }
-    fun start() = change {
-        if (it.startedAt == null && it.name.isNotBlank() && it.lifts.isNotEmpty())
-            it.copy(startedAt = System.currentTimeMillis(), name = it.name.trim()) else it
-    }
+
+    fun start() =
+        change {
+            if (it.startedAt == null && it.name.isNotBlank() && it.lifts.isNotEmpty()) {
+                it.copy(startedAt = System.currentTimeMillis(), name = it.name.trim())
+            } else {
+                it
+            }
+        }
 
     fun add(exercise: Exercise) = change { it.copy(lifts = it.lifts + Lift(exerciseId = exercise.id)) }
 
@@ -158,5 +184,6 @@ class WorkoutViewModel(private val store: WorkoutStore) : ViewModel() {
     }
 
     fun deleteTemplate(id: String) = write { store.deleteTemplate(id) }
+
     fun saveExercise(item: Exercise) = write { store.saveExercise(item) }
 }

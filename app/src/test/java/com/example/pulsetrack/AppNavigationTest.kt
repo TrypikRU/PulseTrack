@@ -15,7 +15,7 @@ class AppNavigationTest {
     @Test fun routesAreUniqueAndStableForSavedState() {
         assertEquals(
             listOf("overview", "workouts", "statistics", "settings"),
-            navigation.tabs.map(navigation::route)
+            navigation.tabs.map(navigation::route),
         )
     }
 }

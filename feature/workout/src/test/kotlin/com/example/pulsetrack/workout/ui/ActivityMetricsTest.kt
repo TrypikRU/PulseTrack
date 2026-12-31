@@ -1,9 +1,15 @@
 package com.example.pulsetrack.workout.ui
 
-import com.example.pulsetrack.workout.*
-import java.time.*
-import org.junit.Assert.*
+import com.example.pulsetrack.workout.Lift
+import com.example.pulsetrack.workout.LiftSet
+import com.example.pulsetrack.workout.Workout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
+import java.time.LocalDate
+import java.time.Month
+import java.time.ZoneOffset
 
 class ActivityMetricsTest {
     @Test fun weeksStartOnMondayAndQuartersCrossYearBoundary() {
@@ -20,12 +26,13 @@ class ActivityMetricsTest {
         val march = PeriodUnit.Month.first(LocalDate.of(2024, 3, 31))
         val february = PeriodUnit.Month.move(march, -1)
         val april = PeriodUnit.Month.move(march, 1)
-        val days = mapOf(
-            march.minusDays(1) to Totals(sessions = 1, load = 1250),
-            march to Totals(sessions = 2, load = 3000),
-            april.minusDays(1) to Totals(sessions = 1, load = 2500),
-            april to Totals(sessions = 1, load = 8000)
-        )
+        val days =
+            mapOf(
+                march.minusDays(1) to Totals(sessions = 1, load = 1250),
+                march to Totals(sessions = 2, load = 3000),
+                april.minusDays(1) to Totals(sessions = 1, load = 2500),
+                april to Totals(sessions = 1, load = 8000),
+            )
         assertEquals(29, days.series(february, march).size)
         assertEquals(12.5, days.series(february, march).total().kg, 0.001)
         assertEquals(31, days.series(march, april).size)
@@ -36,8 +43,13 @@ class ActivityMetricsTest {
     @Test fun dayUsesLocalStartAndCountsOnlyCompletedSets() {
         val start = Instant.parse("2024-12-31T23:59:30Z").toEpochMilli()
         val lift = Lift(exerciseId = "row", sets = listOf(LiftSet(reps = 3, kg = 22.5, done = true), LiftSet()))
-        val session = Workout(name = "A", lifts = listOf(lift, lift.copy(exerciseId = "squat")),
-            startedAt = start, finishedAt = start + 75_000)
+        val session =
+            Workout(
+                name = "A",
+                lifts = listOf(lift, lift.copy(exerciseId = "squat")),
+                startedAt = start,
+                finishedAt = start + 75_000,
+            )
         val day = LocalDate.of(2025, 1, 1)
         val zone = ZoneOffset.ofHours(3)
         val all = dailyTotals(listOf(session, session.copy(finishedAt = null)), zone)

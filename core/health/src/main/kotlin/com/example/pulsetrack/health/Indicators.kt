@@ -4,10 +4,20 @@ import java.util.TreeMap
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
-internal fun List<Reading>.indicators(start: Long, end: Long, session: Reading? = null): Indicators {
-    val rows = filter {
-        it.start < end && it.end >= start && (session == null || it.origin == session.origin)
-    }.sortedBy { it.start }
+private const val MAX_GAP_MS = 60_000L
+private const val MIN_GAP_MS = 5_000L
+private const val MIN_SAMPLES_FOR_MEDIAN = 3
+private const val TOLERANCE_DIVISOR = 10
+
+internal fun List<Reading>.indicators(
+    start: Long,
+    end: Long,
+    session: Reading? = null,
+): Indicators {
+    val rows =
+        filter {
+            it.start < end && it.end >= start && (session == null || it.origin == session.origin)
+        }.sortedBy { it.start }
     val sessions = if (session != null) listOf(session) else rows.filter { it.metric == Metric.SESSION }
     val covered = mutableMapOf<Metric, Long>()
     val totals = mutableMapOf<Metric, Double>()
@@ -74,14 +84,14 @@ internal fun List<Reading>.indicators(start: Long, end: Long, session: Reading? 
 private fun Reading.matchesInterval(session: Reading): Boolean {
     val duration = session.end - session.start
     if (origin != session.origin || duration <= 0) return false
-    val tolerance = minOf(60_000L, duration / 10)
+    val tolerance = minOf(MAX_GAP_MS, duration / TOLERANCE_DIVISOR)
     return abs(start - session.start) <= tolerance && abs(end - session.end) <= tolerance
 }
 
 // A typical sampling interval tolerates jitter. A long pause must not widen coverage.
 private fun List<Pulse>.coverageRadius(): Long {
-    if (size < 3) return 5_000L
+    if (size < MIN_SAMPLES_FOR_MEDIAN) return MIN_GAP_MS
     val times = LongArray(size) { this[it].time }.apply { sort() }
     val gaps = LongArray(size - 1) { times[it + 1] - times[it] }.apply { sort() }
-    return gaps[(gaps.size - 1) / 2].coerceIn(5_000L, 60_000L)
+    return gaps[(gaps.size - 1) / 2].coerceIn(MIN_GAP_MS, MAX_GAP_MS)
 }

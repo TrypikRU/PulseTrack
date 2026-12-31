@@ -2,11 +2,23 @@ package com.example.pulsetrack.wear
 
 import android.app.Application
 import android.util.AtomicFile
-import com.example.pulsetrack.watch.*
-import com.example.pulsetrack.workout.*
-import kotlinx.coroutines.*
+import com.example.pulsetrack.watch.LinkListener
+import com.example.pulsetrack.watch.WatchLink
+import com.example.pulsetrack.watch.exchange
+import com.example.pulsetrack.workout.WatchPoint
+import com.example.pulsetrack.workout.Workout
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.IOException
@@ -14,6 +26,7 @@ import kotlin.time.Duration.Companion.seconds
 
 class WearApp : Application() {
     internal val controller by lazy { WearController(this) }
+
     override fun onCreate() {
         super.onCreate()
         controller
@@ -37,7 +50,9 @@ internal data class WatchState(
     val ready: Boolean = false,
 )
 
-internal class WearController(app: Application) {
+internal class WearController(
+    app: Application,
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val file = AtomicFile(File(app.noBackupFilesDir, "workout.json"))
     private val json = Json { ignoreUnknownKeys = true }
@@ -47,6 +62,7 @@ internal class WearController(app: Application) {
     private val reads = Channel<Unit>(Channel.CONFLATED)
     private val ui = MutableStateFlow(WatchState())
     val state = ui.asStateFlow()
+
     @Volatile private var journal = Journal()
 
     init {
@@ -76,13 +92,15 @@ internal class WearController(app: Application) {
             }
         }
         scope.launch {
-            for (signal in sends) exchange(::offline) { link.publish(journal.queue.firstOrNull()) }
+            sends.receiveAsFlow().collect { exchange(::offline) { link.publish(journal.queue.firstOrNull()) } }
         }
         scope.launch {
-            for (signal in reads) exchange(::offline) {
-                val connected = link.connected(false)
-                ui.update { it.copy(connected = connected) }
-                link.frame()?.let { frame -> changes.send { it.receive(frame) } }
+            reads.receiveAsFlow().collect {
+                exchange(::offline) {
+                    val connected = link.connected(false)
+                    ui.update { it.copy(connected = connected) }
+                    link.frame()?.let { frame -> changes.send { it.receive(frame) } }
+                }
             }
         }
         link.observe { online ->
@@ -115,10 +133,17 @@ internal class WearController(app: Application) {
     private fun render() {
         val saved = journal
         ui.update { old ->
-            old.copy(workout = saved.workout, names = saved.names, pending = saved.queue.size,
+            old.copy(
+                workout = saved.workout,
+                names = saved.names,
+                pending = saved.queue.size,
                 sensor = if (old.workout?.id == saved.workout?.id) old.sensor else "",
-                bpm = saved.last?.bpm, average = saved.count.takeIf { it > 0 }?.let { (saved.sum / it).toInt() },
-                maximum = saved.maximum, conflict = saved.warning, ready = true)
+                bpm = saved.last?.bpm,
+                average = saved.count.takeIf { it > 0 }?.let { (saved.sum / it).toInt() },
+                maximum = saved.maximum,
+                conflict = saved.warning,
+                ready = true,
+            )
         }
     }
 
@@ -128,20 +153,37 @@ internal class WearController(app: Application) {
         scope.launch { exchange(::offline) { link.connected(true) } }
     }
 
-    fun refresh() { reads.trySend(Unit) }
+    fun refresh() {
+        reads.trySend(Unit)
+    }
+
     fun sensorStatus(text: String) = ui.update { it.copy(sensor = text, bpm = if (text.isBlank()) it.bpm else null) }
 
-    fun sample(workoutId: String, time: Long, bpm: Int) {
+    fun sample(
+        workoutId: String,
+        time: Long,
+        bpm: Int,
+    ) {
         changes.trySend { it.sample(workoutId, WatchPoint(time, bpm)) }
     }
 
-    fun start() { changes.trySend { it.start(System.currentTimeMillis()) } }
-    fun complete(id: String) { changes.trySend { it.complete(id, System.currentTimeMillis()) } }
+    fun start() {
+        changes.trySend { it.start(System.currentTimeMillis()) }
+    }
+
+    fun complete(id: String) {
+        changes.trySend { it.complete(id, System.currentTimeMillis()) }
+    }
+
     fun skip() {
         val id = state.value.workout?.restSetId
         changes.trySend { it.skip(id, System.currentTimeMillis()) }
     }
-    fun finish() { changes.trySend { it.finish(System.currentTimeMillis()) } }
+
+    fun finish() {
+        changes.trySend { it.finish(System.currentTimeMillis()) }
+    }
+
     fun dismiss() {
         changes.trySend { it.dismiss() }
         retry()

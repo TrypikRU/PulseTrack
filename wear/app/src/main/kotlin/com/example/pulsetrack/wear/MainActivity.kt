@@ -17,24 +17,41 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by controller.state.collectAsStateWithLifecycle()
             val active = state.workout?.takeIf { it.startedAt != null && it.finishedAt == null }?.id
-            val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-                ExerciseService.reconcile(this, active)
-            }
+            val permissions =
+                rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+                    ExerciseService.reconcile(this, active)
+                }
+
             fun request() {
-                val missing = ExerciseService.permissions().filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-                if (missing.isEmpty()) ExerciseService.reconcile(this, active)
-                else permissions.launch(missing.toTypedArray())
+                val missing =
+                    ExerciseService.permissions().filter {
+                        checkSelfPermission(it) !=
+                            PackageManager.PERMISSION_GRANTED
+                    }
+                if (missing.isEmpty()) {
+                    ExerciseService.reconcile(this, active)
+                } else {
+                    permissions.launch(missing.toTypedArray())
+                }
             }
             LifecycleResumeEffect(active) {
                 controller.retry()
                 ExerciseService.reconcile(this@MainActivity, active)
                 onPauseOrDispose { }
             }
-            WatchScreen(state, start = {
-                controller.start()
-                request()
-            }, controller::complete, controller::skip, controller::finish, controller::dismiss,
-                ::request, controller::retry)
+            WatchScreen(
+                state,
+                start = {
+                    controller.start()
+                    request()
+                },
+                controller::complete,
+                controller::skip,
+                controller::finish,
+                controller::dismiss,
+                ::request,
+                controller::retry,
+            )
         }
     }
 }

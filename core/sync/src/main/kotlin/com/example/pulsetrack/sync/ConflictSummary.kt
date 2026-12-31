@@ -4,13 +4,21 @@ import com.example.pulsetrack.workout.Exercise
 import com.example.pulsetrack.workout.Workout
 import com.example.pulsetrack.workout.weightText
 
-fun describeVersion(kind: String, payload: String?, names: Map<String, String>): String {
+fun describeVersion(
+    kind: String,
+    payload: String?,
+    names: Map<String, String>,
+): String {
     if (payload == null) return "Удалено"
     return try {
         if (kind == "exercise") {
             val item = wire.decodeFromString<Exercise>(payload)
-            listOf(item.name, item.muscle, item.equipment,
-                if (item.favorite) "В избранном" else "Без отметки").joinToString(" · ")
+            listOf(
+                item.name,
+                item.muscle,
+                item.equipment,
+                if (item.favorite) "В избранном" else "Без отметки",
+            ).joinToString(" · ")
         } else {
             val item = wire.decodeFromString<Workout>(payload)
             buildString {
@@ -19,9 +27,11 @@ fun describeVersion(kind: String, payload: String?, names: Map<String, String>):
                     appendLine()
                     append(names[lift.exerciseId] ?: "Упражнение")
                     append(" · отдых ${lift.restSeconds} с\n")
-                    append(lift.sets.joinToString(" · ") {
-                        "${it.reps} × ${weightText(it.kg)} кг" + if (it.done) " ✓" else ""
-                    })
+                    append(
+                        lift.sets.joinToString(" · ") {
+                            "${it.reps} × ${weightText(it.kg)} кг" + if (it.done) " ✓" else ""
+                        },
+                    )
                 }
             }
         }

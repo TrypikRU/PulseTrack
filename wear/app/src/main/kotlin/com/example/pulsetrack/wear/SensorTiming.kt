@@ -1,10 +1,14 @@
 package com.example.pulsetrack.wear
 
+import com.example.pulsetrack.workout.MAX_BPM
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-internal fun measuredBpm(start: Long, timestamp: Long, value: Double): Int? =
-    if (timestamp >= start && value in 1.0..300.0) value.roundToInt() else null
+internal fun measuredBpm(
+    start: Long,
+    timestamp: Long,
+    value: Double,
+): Int? = if (timestamp >= start && value in 1.0..MAX_BPM.toDouble()) value.roundToInt() else null
 
 internal suspend fun waitForRest(
     deadline: Long,

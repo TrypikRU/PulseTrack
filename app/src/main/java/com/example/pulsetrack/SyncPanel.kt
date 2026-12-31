@@ -1,45 +1,49 @@
 package com.example.pulsetrack
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedSecureTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.pulsetrack.sync.Issue
 import com.example.pulsetrack.sync.SyncEngine
 import com.example.pulsetrack.sync.SyncStatus
 import com.example.pulsetrack.sync.describeVersion
 import com.example.pulsetrack.workout.QueueState
-import com.example.pulsetrack.workout.SyncConflict
 import com.example.pulsetrack.workout.ui.textInput
-import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-internal class SyncModel(private val engine: SyncEngine) : ViewModel() {
-    val status = engine.status
-    val queue = engine.queue
-    fun connect(password: String) = viewModelScope.launch {
-        if (engine.connect(password) == null) engine.sync()
-    }
-    fun sync() = viewModelScope.launch { engine.sync() }
-    fun disconnect() = viewModelScope.launch { engine.disconnect() }
-    fun resolve(conflict: SyncConflict, local: Boolean) = viewModelScope.launch {
-        if (engine.resolve(conflict, local) == null) engine.sync()
-    }
-}
+private const val SERVER_HINT =
+    "После входа упражнения, избранное, шаблоны и история будут доступны на локальном сервере через USB. " +
+        "Текущая тренировка останется на телефоне."
 
 @Composable
-internal fun SyncPanel(engine: SyncEngine, names: Map<String, String>) {
+internal fun SyncPanel(
+    engine: SyncEngine,
+    names: Map<String, String>,
+) {
     val model = viewModel { SyncModel(engine) }
     val status by model.status.collectAsStateWithLifecycle()
     val queue by model.queue.collectAsStateWithLifecycle(QueueState())
@@ -52,10 +56,16 @@ internal fun SyncPanel(engine: SyncEngine, names: Map<String, String>) {
     if (!status.connected) {
         val password = remember { TextFieldState() }
         LifecycleEventEffect(Lifecycle.Event.ON_STOP) { password.clearText() }
-        Text("После входа упражнения, избранное, шаблоны и история будут доступны на локальном сервере через USB. Текущая тренировка останется на телефоне.",
-            style = MaterialTheme.typography.bodyMedium)
-        OutlinedSecureTextField(password, Modifier.fillMaxWidth().textInput(),
-            label = { Text("Пароль сервера") }, enabled = !status.busy)
+        Text(
+            SERVER_HINT,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        OutlinedSecureTextField(
+            password,
+            Modifier.fillMaxWidth().textInput(),
+            label = { Text("Пароль сервера") },
+            enabled = !status.busy,
+        )
         Button({
             model.connect(password.text.toString())
             password.clearText()
@@ -70,11 +80,14 @@ internal fun SyncPanel(engine: SyncEngine, names: Map<String, String>) {
         queue.conflicts.forEach { conflict ->
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(when (conflict.kind) {
-                        "exercise" -> "Упражнение"
-                        "template" -> "Шаблон"
-                        else -> "Тренировка"
-                    }, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        when (conflict.kind) {
+                            "exercise" -> "Упражнение"
+                            "template" -> "Шаблон"
+                            else -> "Тренировка"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                    )
                     Text("Выбранная версия заменит другую на всех устройствах.")
                     for (local in listOf(true, false)) {
                         val version = if (local) conflict.local else conflict.remote
@@ -101,9 +114,14 @@ private fun SyncStatus.summary(queue: QueueState) =
     }
 
 private fun QueueState.details(): String {
-    val last = lastSuccess?.let {
-        Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))
-    } ?: "ещё не было"
+    val last =
+        lastSuccess?.let {
+            Instant
+                .ofEpochMilli(
+                    it,
+                ).atZone(ZoneId.systemDefault())
+                .format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))
+        } ?: "ещё не было"
     return buildString {
         append("В очереди — $pending   ·   Конфликтов — ${conflicts.size}\nПоследний обмен — $last")
         if (deferredDownloads > 0 || deferredUploads > 0) {
@@ -113,13 +131,14 @@ private fun QueueState.details(): String {
     }
 }
 
-private fun Issue.message() = when (this) {
-    Issue.Network -> "Нет связи. Проверьте запуск сервера и подключение USB."
-    Issue.Server -> "Сервер временно недоступен. Повторите позже."
-    Issue.Login -> "Проверьте пароль и войдите снова."
-    Issue.OtherAccount -> "База привязана к другому серверу. Подключите исходный сервер."
-    Issue.InvalidResponse -> "Не удалось прочитать ответ сервера."
-    Issue.Rejected -> "Сервер отклонил изменение. Проверьте версии приложения и сервера."
-    Issue.Storage -> "Не удалось обработать запись. Изменения сохранены в очереди."
-    Issue.Changed -> "Запись изменилась. Сравните версии ещё раз."
-}
+private fun Issue.message() =
+    when (this) {
+        Issue.Network -> "Нет связи. Проверьте запуск сервера и подключение USB."
+        Issue.Server -> "Сервер временно недоступен. Повторите позже."
+        Issue.Login -> "Проверьте пароль и войдите снова."
+        Issue.OtherAccount -> "База привязана к другому серверу. Подключите исходный сервер."
+        Issue.InvalidResponse -> "Не удалось прочитать ответ сервера."
+        Issue.Rejected -> "Сервер отклонил изменение. Проверьте версии приложения и сервера."
+        Issue.Storage -> "Не удалось обработать запись. Изменения сохранены в очереди."
+        Issue.Changed -> "Запись изменилась. Сравните версии ещё раз."
+    }

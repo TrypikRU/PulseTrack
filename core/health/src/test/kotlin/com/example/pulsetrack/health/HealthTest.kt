@@ -1,15 +1,20 @@
 package com.example.pulsetrack.health
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.test.runTest
-import org.junit.Assert.*
-import org.junit.Test
 
 class HealthTest {
-    private val session = Reading("session", Metric.SESSION, SAMSUNG, null, 0, 3600000, 10800, activity = ActivityKind.STRENGTH)
+    private val session =
+        Reading("session", Metric.SESSION, SAMSUNG, null, 0, 3600000, 10800, activity = ActivityKind.STRENGTH)
     private val local = LocalSession("w", "Силовая", 30000, 3600000)
     private val access = Access(Availability.READY, Metric.entries.toSet())
 
@@ -40,9 +45,16 @@ class HealthTest {
     @Test fun closestCandidateRanksFirstAndManualOptionsIncludeOtherDates() {
         val otherDay = local.copy(id = "day", start = 86400000, end = 90000000)
         val same = local.copy(id = "exact", start = 0)
-        val result = Snapshot(listOf(session), emptyList(), emptyList())
-            .summary(false, access, listOf(local, otherDay, same), ZoneOffset.UTC)
-        assertEquals(listOf(same, local), result.sessions.single().suggestions.map { it.local })
+        val result =
+            Snapshot(listOf(session), emptyList(), emptyList())
+                .summary(false, access, listOf(local, otherDay, same), ZoneOffset.UTC)
+        assertEquals(
+            listOf(same, local),
+            result.sessions
+                .single()
+                .suggestions
+                .map { it.local },
+        )
         assertEquals(otherDay, result.available.first())
         assertNull(result.sessions.single().linked)
     }
@@ -52,8 +64,10 @@ class HealthTest {
         val snapshot = Snapshot(rows, emptyList(), emptyList())
         val choices = snapshot.summary(false, access, listOf(local), ZoneOffset.UTC)
         assertTrue(choices.sessions.all { it.linked == null && it.suggestions.single().local == local })
-        val linked = snapshot.copy(links = listOf(Link(false, session.id, local.id, SAMSUNG)))
-            .summary(false, access, listOf(local), ZoneOffset.UTC)
+        val linked =
+            snapshot
+                .copy(links = listOf(Link(false, session.id, local.id, SAMSUNG)))
+                .summary(false, access, listOf(local), ZoneOffset.UTC)
         assertEquals(local, linked.sessions.single { it.record.id == session.id }.linked)
         assertTrue(linked.sessions.all { it.suggestions.isEmpty() })
         assertTrue(linked.available.isEmpty())
@@ -61,54 +75,90 @@ class HealthTest {
 
     @Test fun intervalsKeepEnergySeparateAndOnlyCountOverlapsOnce() {
         val steps = session.copy(metric = Metric.STEPS, end = 7200000, value = 600.0)
-        val rows = listOf(session, steps, steps.copy(id = "duplicate"),
-            steps.copy(metric = Metric.ACTIVE, value = 200.0), steps.copy(metric = Metric.TOTAL, value = 340.0),
-            steps.copy(metric = Metric.HEART, samples = listOf(Pulse(0, 90), Pulse(3599000, 132), Pulse(3600000, 99))))
+        val rows =
+            listOf(
+                session,
+                steps,
+                steps.copy(id = "duplicate"),
+                steps.copy(metric = Metric.ACTIVE, value = 200.0),
+                steps.copy(metric = Metric.TOTAL, value = 340.0),
+                steps.copy(
+                    metric = Metric.HEART,
+                    samples = listOf(Pulse(0, 90), Pulse(3599000, 132), Pulse(3600000, 99)),
+                ),
+            )
         val snapshot = Snapshot(rows, emptyList(), emptyList())
-        val actual = snapshot.summary(false, access, listOf(local), ZoneOffset.UTC).sessions.single().indicators
+        val actual =
+            snapshot
+                .summary(false, access, listOf(local), ZoneOffset.UTC)
+                .sessions
+                .single()
+                .indicators
         assertEquals(300L, actual.steps)
         assertEquals(100.0, actual.activeKcal)
         assertEquals(170.0, actual.totalKcal)
         assertEquals(listOf(90, 132), actual.pulse.map { it.bpm })
-        val restricted = snapshot.summary(false, access.copy(granted = setOf(Metric.SESSION)), emptyList(), ZoneOffset.UTC)
+        val restricted =
+            snapshot.summary(
+                false,
+                access.copy(granted = setOf(Metric.SESSION)),
+                emptyList(),
+                ZoneOffset.UTC,
+            )
         assertEquals(Indicators(), restricted.sessions.single().indicators)
     }
 
     @Test fun dayBoundariesRespectDaylightSaving() {
         val start = Instant.parse("2026-03-28T23:00:00Z").toEpochMilli()
         val steps = session.copy(metric = Metric.STEPS, start = start, end = start + 86400000, value = 2400.0)
-        val state = Snapshot(listOf(steps), emptyList(), emptyList())
-            .summary(false, access, emptyList(), ZoneId.of("Europe/Berlin"))
+        val state =
+            Snapshot(listOf(steps), emptyList(), emptyList())
+                .summary(false, access, emptyList(), ZoneId.of("Europe/Berlin"))
         assertEquals(listOf(100L, 2300L), state.days.map { it.indicators.steps })
     }
 
-    @Test fun fetchKeepsSuccessfulEmptyDistinctFromFailureAndNeverRequestsUngrantedTypes() = runTest {
-        val source = object : HealthSource {
-            override suspend fun access() = access
-            override suspend fun read(metric: Metric, from: Long, until: Long): List<Reading> = when (metric) {
-                Metric.SESSION -> listOf(session, session)
-                Metric.STEPS -> emptyList()
-                Metric.HEART -> throw SecurityException()
-                else -> throw AssertionError()
+    @Test fun fetchKeepsSuccessfulEmptyDistinctFromFailureAndNeverRequestsUngrantedTypes() =
+        runTest {
+            val source =
+                object : HealthSource {
+                    override suspend fun access() = access
+
+                    override suspend fun read(
+                        metric: Metric,
+                        from: Long,
+                        until: Long,
+                    ): List<Reading> =
+                        when (metric) {
+                            Metric.SESSION -> listOf(session, session)
+                            Metric.STEPS -> emptyList()
+                            Metric.HEART -> throw SecurityException()
+                            else -> throw AssertionError()
+                        }
+                }
+            assertTrue(fetch(source, emptySet(), 0, 1).isEmpty())
+            val result = fetch(source, setOf(Metric.SESSION, Metric.STEPS, Metric.HEART), 0, 1)
+            assertEquals(mapOf(Metric.SESSION to listOf(session), Metric.STEPS to emptyList()), result)
+        }
+
+    @Test fun cancellationIsNotTreatedAsAnEmptySnapshot() =
+        runTest {
+            val source =
+                object : HealthSource {
+                    override suspend fun access() = access
+
+                    override suspend fun read(
+                        metric: Metric,
+                        from: Long,
+                        until: Long,
+                    ): List<Reading> = throw CancellationException()
+                }
+            try {
+                fetch(source, setOf(Metric.SESSION), 0L, 1L)
+                fail()
+            } catch (_: CancellationException) {
+                // Expected cancellation on screen teardown.
             }
         }
-        assertTrue(fetch(source, emptySet(), 0, 1).isEmpty())
-        val result = fetch(source, setOf(Metric.SESSION, Metric.STEPS, Metric.HEART), 0, 1)
-        assertEquals(mapOf(Metric.SESSION to listOf(session), Metric.STEPS to emptyList()), result)
-    }
-
-    @Test fun cancellationIsNotTreatedAsAnEmptySnapshot() = runTest {
-        val source = object : HealthSource {
-            override suspend fun access() = access
-            override suspend fun read(metric: Metric, from: Long, until: Long): List<Reading> = throw CancellationException()
-        }
-        try {
-            fetch(source, setOf(Metric.SESSION), 0L, 1L)
-            fail()
-        } catch (_: CancellationException) {
-            // Expected cancellation on screen teardown.
-        }
-    }
 
     @Test fun pulseStorageRoundTripsTimeAndValue() {
         val samples = listOf(Pulse(1800000000000, 78), Pulse(1800000000800, 121))

@@ -20,20 +20,27 @@ import java.time.Instant
 import java.time.ZoneOffset
 import kotlin.reflect.KClass
 
-class AndroidHealthSource(context: Context) : HealthSource {
+class AndroidHealthSource(
+    context: Context,
+) : HealthSource {
     private val app = context.applicationContext
     private val client by lazy { HealthConnectClient.getOrCreate(app) }
 
-    override suspend fun access(): Access = when (HealthConnectClient.getSdkStatus(app)) {
-        HealthConnectClient.SDK_AVAILABLE -> {
-            val granted = client.permissionController.getGrantedPermissions()
-            Access(Availability.READY, Metric.entries.filterTo(mutableSetOf()) { it.permission in granted })
+    override suspend fun access(): Access =
+        when (HealthConnectClient.getSdkStatus(app)) {
+            HealthConnectClient.SDK_AVAILABLE -> {
+                val granted = client.permissionController.getGrantedPermissions()
+                Access(Availability.READY, Metric.entries.filterTo(mutableSetOf()) { it.permission in granted })
+            }
+            HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> Access(Availability.UPDATE)
+            else -> Access(Availability.UNAVAILABLE)
         }
-        HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> Access(Availability.UPDATE)
-        else -> Access(Availability.UNAVAILABLE)
-    }
 
-    override suspend fun read(metric: Metric, from: Long, until: Long): List<Reading> {
+    override suspend fun read(
+        metric: Metric,
+        from: Long,
+        until: Long,
+    ): List<Reading> {
         require(from < until)
         val access = access()
         check(access.availability == Availability.READY)
@@ -44,14 +51,15 @@ class AndroidHealthSource(context: Context) : HealthSource {
         var token: String? = null
         // Return only a complete snapshot. A failed page must never imply deletions.
         do {
-            val page = client.readRecords(
-                ReadRecordsRequest(
-                    recordType = metric.recordType,
-                    timeRangeFilter = range,
-                    dataOriginFilter = setOf(samsungHealth),
-                    pageToken = token,
+            val page =
+                client.readRecords(
+                    ReadRecordsRequest(
+                        recordType = metric.recordType,
+                        timeRangeFilter = range,
+                        dataOriginFilter = setOf(samsungHealth),
+                        pageToken = token,
+                    ),
                 )
-            )
             for (record in page.records) {
                 if (record.metadata.dataOrigin == samsungHealth) result += record.toReading(metric)
             }
@@ -73,19 +81,25 @@ class AndroidHealthSource(context: Context) : HealthSource {
 }
 
 private val Metric.recordType: KClass<out Record>
-    get() = when (this) {
-        Metric.SESSION -> ExerciseSessionRecord::class
-        Metric.HEART -> HeartRateRecord::class
-        Metric.STEPS -> StepsRecord::class
-        Metric.ACTIVE -> ActiveCaloriesBurnedRecord::class
-        Metric.TOTAL -> TotalCaloriesBurnedRecord::class
-    }
+    get() =
+        when (this) {
+            Metric.SESSION -> ExerciseSessionRecord::class
+            Metric.HEART -> HeartRateRecord::class
+            Metric.STEPS -> StepsRecord::class
+            Metric.ACTIVE -> ActiveCaloriesBurnedRecord::class
+            Metric.TOTAL -> TotalCaloriesBurnedRecord::class
+        }
 
 private val Metric.permission: String
     get() = HealthPermission.getReadPermission(recordType)
 
 private fun Record.toReading(metric: Metric): Reading {
-    fun reading(start: Instant, end: Instant, offset: ZoneOffset?, value: Double = 0.0) = Reading(
+    fun reading(
+        start: Instant,
+        end: Instant,
+        offset: ZoneOffset?,
+        value: Double = 0.0,
+    ) = Reading(
         id = metadata.id,
         metric = metric,
         origin = metadata.dataOrigin.packageName,
@@ -97,19 +111,24 @@ private fun Record.toReading(metric: Metric): Reading {
     )
 
     return when (this) {
-        is ExerciseSessionRecord -> reading(startTime, endTime, startZoneOffset).copy(
-            title = title.orEmpty(),
-            activity = when (exerciseType) {
-                ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING,
-                ExerciseSessionRecord.EXERCISE_TYPE_WEIGHTLIFTING -> ActivityKind.STRENGTH
-                ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT,
-                ExerciseSessionRecord.EXERCISE_TYPE_EXERCISE_CLASS -> ActivityKind.GENERAL
-                else -> ActivityKind.OTHER
-            },
-        )
-        is HeartRateRecord -> reading(startTime, endTime, startZoneOffset).copy(
-            samples = samples.map { Pulse(it.time.toEpochMilli(), it.beatsPerMinute.toInt()) },
-        )
+        is ExerciseSessionRecord ->
+            reading(startTime, endTime, startZoneOffset).copy(
+                title = title.orEmpty(),
+                activity =
+                    when (exerciseType) {
+                        ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING,
+                        ExerciseSessionRecord.EXERCISE_TYPE_WEIGHTLIFTING,
+                        -> ActivityKind.STRENGTH
+                        ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT,
+                        ExerciseSessionRecord.EXERCISE_TYPE_EXERCISE_CLASS,
+                        -> ActivityKind.GENERAL
+                        else -> ActivityKind.OTHER
+                    },
+            )
+        is HeartRateRecord ->
+            reading(startTime, endTime, startZoneOffset).copy(
+                samples = samples.map { Pulse(it.time.toEpochMilli(), it.beatsPerMinute.toInt()) },
+            )
         is StepsRecord -> reading(startTime, endTime, startZoneOffset, count.toDouble())
         is ActiveCaloriesBurnedRecord -> reading(startTime, endTime, startZoneOffset, energy.inKilocalories)
         is TotalCaloriesBurnedRecord -> reading(startTime, endTime, startZoneOffset, energy.inKilocalories)
@@ -118,13 +137,14 @@ private fun Record.toReading(metric: Metric): Reading {
 }
 
 private fun Device.description(): String? {
-    val typeName = when (type) {
-        Device.TYPE_WATCH -> "Часы"
-        Device.TYPE_PHONE -> "Телефон"
-        Device.TYPE_FITNESS_BAND -> "Фитнес-браслет"
-        Device.TYPE_CHEST_STRAP -> "Нагрудный датчик"
-        Device.TYPE_RING -> "Кольцо"
-        else -> null
-    }
+    val typeName =
+        when (type) {
+            Device.TYPE_WATCH -> "Часы"
+            Device.TYPE_PHONE -> "Телефон"
+            Device.TYPE_FITNESS_BAND -> "Фитнес-браслет"
+            Device.TYPE_CHEST_STRAP -> "Нагрудный датчик"
+            Device.TYPE_RING -> "Кольцо"
+            else -> null
+        }
     return listOfNotNull(typeName, manufacturer, model).joinToString(" ").trim().ifBlank { null }
 }

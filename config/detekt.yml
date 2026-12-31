@@ -1,0 +1,19 @@
+naming:
+  FunctionNaming:
+    # Compose UI functions conventionally use PascalCase.
+    ignoreAnnotated: ['Composable']
+
+style:
+  MagicNumber:
+    # Keep layout dimensions and animation values local to composables.
+    ignoreAnnotated: ['Composable']
+    # Named palette properties already describe their ARGB literals.
+    ignorePropertyDeclaration: true
+    # Enum entries already give names to IDs and period lengths.
+    ignoreEnums: true
+    # Benchmark journeys use test gestures and timing fixtures in src/main.
+    excludes:
+      - '**/test/**'
+      - '**/androidTest/**'
+      - '**/benchmark/src/main/**'
+      - '**/*.kts'

@@ -20,8 +20,13 @@ internal fun MacrobenchmarkScope.explore() {
     node("tab/workouts").click()
     node("catalog").click()
     node("search")
-    device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4,
-        device.displayWidth / 2, device.displayHeight / 3, 25)
+    device.swipe(
+        device.displayWidth / 2,
+        device.displayHeight * 3 / 4,
+        device.displayWidth / 2,
+        device.displayHeight / 3,
+        25,
+    )
     device.waitForIdle()
     device.pressBack()
     node("openWorkout")
@@ -31,8 +36,13 @@ internal fun MacrobenchmarkScope.explore() {
     device.waitForIdle()
     val plot = node("trendPlot").visibleBounds
     device.click(plot.centerX(), plot.centerY())
-    device.swipe(plot.right - plot.width() / 5, plot.centerY(),
-        plot.left + plot.width() / 5, plot.centerY(), 24)
+    device.swipe(
+        plot.right - plot.width() / 5,
+        plot.centerY(),
+        plot.left + plot.width() / 5,
+        plot.centerY(),
+        24,
+    )
     node("calendar").click()
     node("calendarWeek").click()
     node("calendarPager")

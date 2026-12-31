@@ -2,16 +2,46 @@ package com.example.pulsetrack.workout.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -21,9 +51,15 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.example.pulsetrack.workout.*
-import kotlin.time.Duration.Companion.seconds
+import com.example.pulsetrack.workout.Exercise
+import com.example.pulsetrack.workout.Lift
+import com.example.pulsetrack.workout.LiftSet
+import com.example.pulsetrack.workout.Workout
+import com.example.pulsetrack.workout.completedSets
+import com.example.pulsetrack.workout.durationText
+import com.example.pulsetrack.workout.weightText
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.seconds
 
 @Composable
 internal fun WorkoutEditor(
@@ -41,13 +77,17 @@ internal fun WorkoutEditor(
 ) = key(workout.id) {
     val active = workout.startedAt != null
     val names = remember(exercises) { exercises.associate { it.id to it.name } }
-    val previous = remember(history) {
-        history.asSequence()
-            .filter { it.finishedAt != null }
-            .sortedByDescending { it.finishedAt }
-            .flatMap { it.lifts }.filter { lift -> lift.sets.any { it.done } }
-            .distinctBy { it.exerciseId }.associateBy { it.exerciseId }
-    }
+    val previous =
+        remember(history) {
+            history
+                .asSequence()
+                .filter { it.finishedAt != null }
+                .sortedByDescending { it.finishedAt }
+                .flatMap { it.lifts }
+                .filter { lift -> lift.sets.any { it.done } }
+                .distinctBy { it.exerciseId }
+                .associateBy { it.exerciseId }
+        }
     val list = rememberLazyListState()
     val header: @Composable () -> Unit = {
         EditorHeader(workout, onBack, onStart, onFinish) {
@@ -96,9 +136,12 @@ internal fun WorkoutEditor(
                         onToggle = onToggle,
                         onEdit = { change ->
                             onChange { current ->
-                                current.copy(lifts = current.lifts.map {
-                                    if (it.id == lift.id) change(it) else it
-                                })
+                                current.copy(
+                                    lifts =
+                                        current.lifts.map {
+                                            if (it.id == lift.id) change(it) else it
+                                        },
+                                )
                             }
                         },
                         onMove = { step ->
@@ -206,9 +249,11 @@ private fun EditorHeader(
                 Modifier.padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val seconds = workout.lifts.find { lift ->
-                    lift.sets.any { it.id == workout.restSetId }
-                }?.restSeconds ?: 0
+                val seconds =
+                    workout.lifts
+                        .find { lift ->
+                            lift.sets.any { it.id == workout.restSetId }
+                        }?.restSeconds ?: 0
                 RestProgress(rest, seconds, workout.restUntil)
                 Text(
                     "Отдых  " + durationText((rest + 999) / 1000),
@@ -246,15 +291,22 @@ private fun ExerciseCard(
     Surface(
         modifier = modifier,
         shape = MaterialTheme.shapes.large,
-        color = if (drag.target == lift.id) MaterialTheme.colorScheme.primaryContainer
-            else MaterialTheme.colorScheme.surfaceContainer,
+        color =
+            if (drag.target == lift.id) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer
+            },
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (index > 0 || !last) DragHandle(drag, lift.id, index, title)
                 Text(
                     "${index + 1}. $title  " + if (expanded) "▴" else "▾",
-                    Modifier.weight(1f).testTag("expandExercise-$index").semantics { heading() }
+                    Modifier
+                        .weight(1f)
+                        .testTag("expandExercise-$index")
+                        .semantics { heading() }
                         .clickable(onClickLabel = if (expanded) "Свернуть" else "Раскрыть") {
                             expanded = !expanded
                         }.padding(vertical = 12.dp),
@@ -298,9 +350,10 @@ private fun ExerciseCard(
                 Column {
                     previous?.let { lastLift ->
                         Text(
-                            "В прошлый раз · " + lastLift.sets.filter { it.done }.joinToString(" · ") {
-                                "${it.reps} × ${weightText(it.kg)} кг"
-                            },
+                            "В прошлый раз · " +
+                                lastLift.sets.filter { it.done }.joinToString(" · ") {
+                                    "${it.reps} × ${weightText(it.kg)} кг"
+                                },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -316,7 +369,9 @@ private fun ExerciseCard(
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             SwipeSet(active, set.done, "swipeSet-$index-$position", { onToggle(set.id) }) {
                                 Row(
-                                    Modifier.weight(1f).heightIn(min = 48.dp)
+                                    Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
                                         .testTag("editSet-$index-$position")
                                         .clickable(onClickLabel = "Изменить подход") { editingSet = set.id },
                                     verticalAlignment = Alignment.CenterVertically,
@@ -329,8 +384,12 @@ private fun ExerciseCard(
                                     )
                                     Text(
                                         "${set.reps} повт.  ×  ${weightText(set.kg)} кг",
-                                        color = if (set.done) MaterialTheme.colorScheme.secondary
-                                            else MaterialTheme.colorScheme.primary,
+                                        color =
+                                            if (set.done) {
+                                                MaterialTheme.colorScheme.secondary
+                                            } else {
+                                                MaterialTheme.colorScheme.primary
+                                            },
                                         style = MaterialTheme.typography.titleSmall,
                                     )
                                 }
@@ -338,9 +397,10 @@ private fun ExerciseCard(
                                     Checkbox(
                                         checked = set.done,
                                         onCheckedChange = { onToggle(set.id) },
-                                        modifier = Modifier.testTag("toggleSet-$index-$position").semantics {
-                                            contentDescription = "$title, подход ${position + 1} выполнен"
-                                        },
+                                        modifier =
+                                            Modifier.testTag("toggleSet-$index-$position").semantics {
+                                                contentDescription = "$title, подход ${position + 1} выполнен"
+                                            },
                                     )
                                 }
                             }
@@ -361,7 +421,8 @@ private fun ExerciseCard(
         }
     }
     if (removing) {
-        AlertDialog(modifier = Modifier.dismissKeyboardOnTap(),
+        AlertDialog(
+            modifier = Modifier.dismissKeyboardOnTap(),
             onDismissRequest = { removing = false },
             title = { Text("Удалить упражнение?") },
             text = { Text("Из тренировки будут удалены «$title» и все его подходы.") },
@@ -382,16 +443,22 @@ private fun ExerciseCard(
             onDismiss = { editingSet = null },
             onSubmit = { reps, kg ->
                 onEdit { current ->
-                    current.copy(sets = current.sets.map {
-                        if (it.id == set.id) it.copy(reps = reps, kg = kg) else it
-                    })
+                    current.copy(
+                        sets =
+                            current.sets.map {
+                                if (it.id == set.id) it.copy(reps = reps, kg = kg) else it
+                            },
+                    )
                 }
                 editingSet = null
             },
             onDelete = {
                 onEdit { current ->
-                    if (current.sets.size == 1) current
-                    else current.copy(sets = current.sets.filterNot { it.id == set.id })
+                    if (current.sets.size == 1) {
+                        current
+                    } else {
+                        current.copy(sets = current.sets.filterNot { it.id == set.id })
+                    }
                 }
                 editingSet = null
             },
@@ -412,9 +479,14 @@ private fun SetDialog(
     var reps by rememberSaveable { mutableStateOf(set.reps.toString()) }
     var kg by rememberSaveable { mutableStateOf(weightText(set.kg)) }
     val count = reps.toIntOrNull()?.takeIf { it in 1..999 }
-    val weight = kg.takeIf(weightPattern::matches)?.replace(',', '.')?.toDoubleOrNull()
-        ?.takeIf { it in 0.0..9999.0 }
-    AlertDialog(modifier = Modifier.dismissKeyboardOnTap(),
+    val weight =
+        kg
+            .takeIf(weightPattern::matches)
+            ?.replace(',', '.')
+            ?.toDoubleOrNull()
+            ?.takeIf { it in 0.0..9999.0 }
+    AlertDialog(
+        modifier = Modifier.dismissKeyboardOnTap(),
         onDismissRequest = onDismiss,
         title = { Text("Подход") },
         text = {
@@ -461,10 +533,15 @@ private fun SetDialog(
 }
 
 @Composable
-private fun RestDialog(initial: Int, onDismiss: () -> Unit, onSubmit: (Int) -> Unit) {
+private fun RestDialog(
+    initial: Int,
+    onDismiss: () -> Unit,
+    onSubmit: (Int) -> Unit,
+) {
     var value by rememberSaveable { mutableStateOf(initial.toString()) }
     val seconds = value.toIntOrNull()?.takeIf { it in 0..3600 }
-    AlertDialog(modifier = Modifier.dismissKeyboardOnTap(),
+    AlertDialog(
+        modifier = Modifier.dismissKeyboardOnTap(),
         onDismissRequest = onDismiss,
         title = { Text("Отдых между подходами") },
         text = {

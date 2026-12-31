@@ -3,7 +3,10 @@ package com.example.pulsetrack
 import com.example.pulsetrack.workout.Lift
 import com.example.pulsetrack.workout.LiftSet
 import com.example.pulsetrack.workout.Workout
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.DayOfWeek
 import java.time.LocalTime
@@ -39,8 +42,14 @@ class AlertSchedulerTest {
     }
 
     @Test fun requiresRunningWorkoutAndCompletedSet() {
-        val workout = Workout(name = "A", startedAt = 1, restUntil = 90_000, restSetId = "set",
-            lifts = listOf(Lift(exerciseId = "ex", sets = listOf(LiftSet(id = "set", done = true)))))
+        val workout =
+            Workout(
+                name = "A",
+                startedAt = 1,
+                restUntil = 90_000,
+                restSetId = "set",
+                lifts = listOf(Lift(exerciseId = "ex", sets = listOf(LiftSet(id = "set", done = true)))),
+            )
         assertEquals(90_000L, workout.alertDeadline())
         assertNull(workout.copy(restSetId = null).alertDeadline())
         assertNull(workout.copy(startedAt = null).alertDeadline())

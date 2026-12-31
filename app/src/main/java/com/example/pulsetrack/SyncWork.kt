@@ -21,11 +21,17 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.time.Duration
 
+private const val SYNC_INTERVAL_MINUTES = 15L
+private const val INITIAL_BACKOFF_SECONDS = 30L
+
 private const val PERIODIC = "pulse.periodic"
 private const val UPLOAD = "pulse.changes"
 private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
-class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+class SyncWorker(
+    context: Context,
+    params: WorkerParameters,
+) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val engine = (applicationContext as PulseTrackApplication).engine
         val issue = engine.sync(onlyPending = UPLOAD in tags && runAttemptCount == 0)
@@ -37,7 +43,10 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     }
 }
 
-internal fun observeSync(context: Context, engine: SyncEngine) {
+internal fun observeSync(
+    context: Context,
+    engine: SyncEngine,
+) {
     CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
         engine.restore()
         val manager = WorkManager.getInstance(context)
@@ -45,10 +54,11 @@ internal fun observeSync(context: Context, engine: SyncEngine) {
         launch {
             connected.collect { enabled ->
                 if (enabled) {
-                    val request = PeriodicWorkRequestBuilder<SyncWorker>(Duration.ofMinutes(15))
-                        .setConstraints(online)
-                        .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, Duration.ofSeconds(30))
-                        .build()
+                    val request =
+                        PeriodicWorkRequestBuilder<SyncWorker>(Duration.ofMinutes(SYNC_INTERVAL_MINUTES))
+                            .setConstraints(online)
+                            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, Duration.ofSeconds(INITIAL_BACKOFF_SECONDS))
+                            .build()
                     manager.enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP, request)
                 } else {
                     manager.cancelUniqueWork(PERIODIC)
@@ -60,11 +70,12 @@ internal fun observeSync(context: Context, engine: SyncEngine) {
             if (enabled && state.pending > 0) state.revision else null
         }.distinctUntilChanged().collect { revision ->
             if (revision != null) {
-                val request = OneTimeWorkRequestBuilder<SyncWorker>()
-                    .addTag(UPLOAD)
-                    .setConstraints(online)
-                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, Duration.ofSeconds(30))
-                    .build()
+                val request =
+                    OneTimeWorkRequestBuilder<SyncWorker>()
+                        .addTag(UPLOAD)
+                        .setConstraints(online)
+                        .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, Duration.ofSeconds(INITIAL_BACKOFF_SECONDS))
+                        .build()
                 // Preserve edits enqueued as the previous worker exits. Empty follow-ups skip HTTP.
                 manager.enqueueUniqueWork(UPLOAD, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
             }

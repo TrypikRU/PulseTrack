@@ -1,11 +1,20 @@
 package com.example.pulsetrack.workout
 
-import androidx.room.*
+import androidx.room.Dao
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class WatchPoint(val time: Long, val bpm: Int)
+data class WatchPoint(
+    val time: Long,
+    val bpm: Int,
+)
 
 @Serializable
 enum class WatchAction { START, COMPLETE, SKIP, FINISH, PULSE }
@@ -31,13 +40,23 @@ data class PhonePlan(
 )
 
 @Serializable
-data class WatchReceipt(val id: String, val warning: String? = null)
+data class WatchReceipt(
+    val id: String,
+    val warning: String? = null,
+)
 
 @Entity(tableName = "watch_receipts")
-internal data class ReceiptRow(@PrimaryKey val id: String, val warning: String?)
+internal data class ReceiptRow(
+    @PrimaryKey val id: String,
+    val warning: String?,
+)
 
 @Entity(tableName = "watch_points", primaryKeys = ["workoutId", "time"])
-internal data class PointRow(val workoutId: String, val time: Long, val bpm: Int)
+internal data class PointRow(
+    val workoutId: String,
+    val time: Long,
+    val bpm: Int,
+)
 
 @Entity(tableName = "watch_cancellations")
 internal data class CancellationRow(
@@ -45,7 +64,7 @@ internal data class CancellationRow(
 )
 
 private const val MAX_BATCH_SIZE = 120
-private const val MAX_BPM = 300
+const val MAX_BPM = 300
 
 private fun Workout.completedDetails(): List<Pair<LiftSet, String>> {
     val completed =
@@ -55,7 +74,8 @@ private fun Workout.completedDetails(): List<Pair<LiftSet, String>> {
     return completed.sortedBy { it.first.id }
 }
 
-private fun Workout.matches(other: Workout?): Boolean = other?.id == id && completedDetails() == other.completedDetails()
+private fun Workout.matches(other: Workout?): Boolean =
+    other?.id == id && completedDetails() == other.completedDetails()
 
 @Dao
 internal interface WatchDao {
@@ -84,17 +104,21 @@ internal interface WatchDao {
     suspend fun clear(id: String)
 }
 
-class WearStore(private val db: WorkoutDatabase) {
+class WearStore(
+    private val db: WorkoutDatabase,
+) {
     private val training = RoomWorkoutStore(db)
     private val dao = db.watchDao()
+
     fun points(id: String) = dao.points(id)
 
-    suspend fun accept(command: WatchCommand): WatchReceipt = db.withTransaction {
-        dao.receipt(command.id)?.let { return@withTransaction WatchReceipt(it.id, it.warning) }
-        val warning = process(command)
-        dao.confirm(ReceiptRow(command.id, warning))
-        WatchReceipt(command.id, warning)
-    }
+    suspend fun accept(command: WatchCommand): WatchReceipt =
+        db.withTransaction {
+            dao.receipt(command.id)?.let { return@withTransaction WatchReceipt(it.id, it.warning) }
+            val warning = process(command)
+            dao.confirm(ReceiptRow(command.id, warning))
+            WatchReceipt(command.id, warning)
+        }
 
     private suspend fun process(command: WatchCommand): String? {
         if (dao.cancelled(command.workoutId)) return "Тренировка отменена на телефоне"

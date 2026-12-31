@@ -27,6 +27,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
+
+private val requestTimeout = 10.seconds
+private val cleanupTimeout = 5.seconds
 
 internal class SensorSession(
     private val context: Context,
@@ -55,12 +59,14 @@ internal class SensorSession(
     private suspend fun track() {
         controller.sensorStatus("Поиск пульса…")
         val client = HealthServices.getClient(context).exerciseClient
-        val capabilities = withTimeoutOrNull(10_000) { client.getCapabilities() }
-            ?: return controller.sensorStatus("Health Services не отвечает")
+        val capabilities =
+            withTimeoutOrNull(requestTimeout) { client.getCapabilities() }
+                ?: return controller.sensorStatus("Health Services не отвечает")
         val choices = listOf(ExerciseType.STRENGTH_TRAINING, ExerciseType.WEIGHTLIFTING, ExerciseType.WORKOUT)
-        val type = choices.firstOrNull {
-            capabilities.typeToCapabilities[it]?.supportedDataTypes?.contains(DataType.HEART_RATE_BPM) == true
-        }
+        val type =
+            choices.firstOrNull {
+                capabilities.typeToCapabilities[it]?.supportedDataTypes?.contains(DataType.HEART_RATE_BPM) == true
+            }
         if (type == null) {
             controller.sensorStatus("Измерение пульса недоступно на этих часах")
             return
@@ -68,19 +74,25 @@ internal class SensorSession(
         var owned = false
         try {
             client.setUpdateCallback(this)
-            if (withTimeoutOrNull(10_000) { registered.await() } == null) {
+            if (withTimeoutOrNull(requestTimeout) { registered.await() } == null) {
                 controller.sensorStatus("Нет ответа от Health Services")
                 return
             }
-            val info = withTimeoutOrNull(10_000) { client.getCurrentExerciseInfo() }
-                ?: return controller.sensorStatus("Health Services не отвечает")
+            val info =
+                withTimeoutOrNull(requestTimeout) { client.getCurrentExerciseInfo() }
+                    ?: return controller.sensorStatus("Health Services не отвечает")
             if (stopped.isCompleted) return
             when (info.exerciseTrackedStatus) {
                 ExerciseTrackedStatus.NO_EXERCISE_IN_PROGRESS -> {
-                    val config = ExerciseConfig.builder(type).setDataTypes(setOf(DataType.HEART_RATE_BPM))
-                        .setIsGpsEnabled(false).setIsAutoPauseAndResumeEnabled(false).build()
+                    val config =
+                        ExerciseConfig
+                            .builder(type)
+                            .setDataTypes(setOf(DataType.HEART_RATE_BPM))
+                            .setIsGpsEnabled(false)
+                            .setIsAutoPauseAndResumeEnabled(false)
+                            .build()
                     withContext(NonCancellable) {
-                        owned = withTimeoutOrNull(10_000) {
+                        owned = withTimeoutOrNull(requestTimeout) {
                             client.startExercise(config)
                             true
                         } ?: false
@@ -102,7 +114,8 @@ internal class SensorSession(
             stopped.complete(Unit)
             withContext(NonCancellable) {
                 cleanup("остановить измерение") {
-                    if (owned && client.getCurrentExerciseInfo().exerciseTrackedStatus ==
+                    if (owned &&
+                        client.getCurrentExerciseInfo().exerciseTrackedStatus ==
                         ExerciseTrackedStatus.OWNED_EXERCISE_IN_PROGRESS
                     ) {
                         client.endExercise()
@@ -113,9 +126,12 @@ internal class SensorSession(
         }
     }
 
-    private suspend fun cleanup(action: String, block: suspend () -> Unit) {
+    private suspend fun cleanup(
+        action: String,
+        block: suspend () -> Unit,
+    ) {
         try {
-            if (withTimeoutOrNull(5_000) { block() } == null) {
+            if (withTimeoutOrNull(cleanupTimeout) { block() } == null) {
                 Log.w("SensorSession", "Истекло время ожидания. Не удалось $action")
             }
         } catch (_: Exception) {
@@ -134,7 +150,10 @@ internal class SensorSession(
 
     override fun onLapSummaryReceived(lapSummary: ExerciseLapSummary) = Unit
 
-    override fun onAvailabilityChanged(dataType: DataType<*, *>, availability: Availability) {
+    override fun onAvailabilityChanged(
+        dataType: DataType<*, *>,
+        availability: Availability,
+    ) {
         if (dataType != DataType.HEART_RATE_BPM || stopped.isCompleted) return
         controller.sensorStatus(
             when (availability) {

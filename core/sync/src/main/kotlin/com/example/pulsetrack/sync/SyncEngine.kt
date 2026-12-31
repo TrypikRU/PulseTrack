@@ -20,7 +20,7 @@ data class SyncStatus(
     val issue: Issue? = null,
 )
 
-class SyncEngine private constructor(
+class SyncEngine internal constructor(
     private val store: SyncStore,
     private val sessions: Sessions,
     private val exchange: Exchange,
@@ -64,15 +64,22 @@ class SyncEngine private constructor(
         if (!store.resolve(conflict, keepLocal)) throw SyncFailure(Issue.Changed)
     }
 
-    suspend fun sync() = exclusive {
+    suspend fun sync(onlyPending: Boolean = false) = exclusive {
         val session = sessions.read() ?: return@exclusive
         attach(session)
+        if (!store.prepareUploads(onlyPending)) return@exclusive
+        upload()
+        store.apply(exchange.download(store.cursor()))
+        // A local edit may have committed while the server was returning the last page.
+        upload()
+        store.completed(System.currentTimeMillis())
+    }
+
+    private suspend fun upload() {
         while (true) {
             val push = store.next() ?: break
-            exchange.send(push, store::ack, store::conflict)
+            exchange.send(push, store::ack, store::conflict, store::reject)
         }
-        store.apply(exchange.download(store.cursor()))
-        store.completed(System.currentTimeMillis())
     }
 
     // One writer for token rotation, conflict resolution and all manual/background syncs.

@@ -28,7 +28,7 @@ class SyncStoreTest {
     private val context = instrumentation.targetContext
     private val file = "sync-test-${UUID.randomUUID()}.db"
     private fun open() = Room.databaseBuilder(context, WorkoutDatabase::class.java, file)
-        .addMigrations(WorkoutDatabase.MIGRATION_1_2, WorkoutDatabase.MIGRATION_2_3)
+        .addMigrations(WorkoutDatabase.MIGRATION_1_2, WorkoutDatabase.MIGRATION_2_3, WorkoutDatabase.MIGRATION_3_4)
         .build()
 
     private var db = open()
@@ -124,7 +124,7 @@ class SyncStoreTest {
         assertNull(sync.next())
     }
 
-    @Test fun secondDeviceInstallsDependenciesAndRollsBackIncompletePage() = runBlocking {
+    @Test fun missingDependenciesAreRetriedAfterExerciseArrives() = runBlocking {
         sync.bind("a")
         store.seed()
         val custom = Exercise(name = "Custom", muscle = "A", equipment = "B", custom = true)
@@ -144,16 +144,17 @@ class SyncStoreTest {
             val local = RoomWorkoutStore(other)
             val draft = Workout(name = "Draft")
             local.saveCurrent(draft)
-            assertTrue(runCatching { target.apply(changes.drop(1)) }.isFailure)
-            assertEquals(0L, target.cursor())
-            assertTrue(local.data.first().exercises.isEmpty())
-            target.apply(changes.reversed())
+            target.apply(changes.drop(1))
+            assertEquals(3L, target.cursor())
+            assertEquals(2, target.state.first().deferredDownloads)
+            target.apply(listOf(changes.first().copy(version = 4)))
+            assertEquals(0, target.state.first().deferredDownloads)
             val data = local.data.first()
             assertEquals(draft, data.current)
             assertEquals(listOf(plan), data.templates)
             assertEquals(listOf(finished), data.history)
             assertTrue(custom in data.exercises)
-            assertEquals(3L, target.cursor())
+            assertEquals(4L, target.cursor())
             assertNull(target.next())
         }
     }
@@ -237,4 +238,91 @@ class SyncStoreTest {
         assertTrue(store.data.first().templates.isEmpty())
         assertEquals(0, sync.state.first().pending)
     }
+
+    @Test fun badTemplateDoesNotBlockHistoryAndRecoversAfterRestart() =
+        runBlocking {
+            sync.bind("a")
+            val original = Change("template", "t", 1, """{"id":"t","name":"Original"}""")
+            sync.apply(listOf(original))
+            val bad =
+                original.copy(
+                    version = 2,
+                    payload =
+                        """{"id":"t","name":"Bad","lifts":[{"id":"l","exerciseId":"missing","sets":[]}]}""",
+                )
+            val good = Change("workout", "b", 3, """{"id":"b","name":"Good","finishedAt":100}""")
+            sync.apply(listOf(bad, good))
+            reopen()
+            sync.apply(emptyList())
+            assertEquals(3L, sync.cursor())
+            assertEquals(1, sync.state.first().deferredDownloads)
+            val data = store.data.first()
+            assertEquals("Original", data.templates.single().name)
+            assertEquals("Good", data.history.single().name)
+            sync.apply(listOf(original.copy(version = 4, payload = """{"id":"t","name":"Fixed"}""")))
+            assertEquals(
+                "Fixed",
+                store.data
+                    .first()
+                    .templates
+                    .single()
+                    .name,
+            )
+            assertEquals(0, sync.state.first().deferredDownloads)
+        }
+
+    @Test fun malformedDownloadCanBeDeletedOrResolvedAfterLocalEdit() =
+        runBlocking {
+            sync.bind("a")
+            val invalid = Change("template", "t", 1, "{}")
+            sync.apply(listOf(invalid, invalid.copy(id = "u", version = 2)))
+            assertEquals(2, sync.state.first().deferredDownloads)
+            store.saveTemplate(Workout(id = "t", name = "Local"))
+            sync.apply(listOf(Change("template", "u", 3, null)))
+            val state = sync.state.first()
+            assertEquals(0, state.deferredDownloads)
+            assertTrue(sync.resolve(state.conflicts.single(), keepLocal = true))
+            assertEquals(1L, checkNotNull(sync.next()).baseVersion)
+        }
+
+    @Test fun rejectedUploadYieldsToOtherChangesAndPreservesConcurrentEdit() =
+        runBlocking {
+            sync.bind("a")
+            val template = Workout(name = "Rejected")
+            store.saveTemplate(template)
+            val rejected = checkNotNull(sync.next())
+            store.saveTemplate(Workout(name = "Other"))
+            sync.reject(rejected)
+            reopen()
+            assertEquals(1, sync.state.first().deferredUploads)
+            val other = checkNotNull(sync.next())
+            assertNotEquals(rejected.id, other.id)
+            sync.ack(other, other.accepted(1))
+            assertNull(sync.next())
+            assertTrue(sync.prepareUploads())
+            val retry = checkNotNull(sync.next())
+            assertEquals(rejected.id, retry.id)
+            store.saveTemplate(template.copy(name = "Updated"))
+            sync.reject(retry)
+            assertTrue(checkNotNull(sync.next()).payload!!.contains("Updated"))
+            assertEquals(0, sync.state.first().deferredUploads)
+        }
+
+    @Test fun storageErrorDoesNotAdvanceCursor() =
+        runBlocking {
+            sync.bind("a")
+            db.openHelper.writableDatabase.execSQL(
+                """CREATE TRIGGER reject_state BEFORE INSERT ON sync_operations
+               BEGIN SELECT RAISE(ABORT, 'queue full'); END""",
+            )
+            val change = Change("template", "t", 1, """{"id":"t","name":"Plan"}""")
+            assertTrue(runCatching { sync.apply(listOf(change)) }.isFailure)
+            assertEquals(0L, sync.cursor())
+            assertTrue(
+                store.data
+                    .first()
+                    .templates
+                    .isEmpty(),
+            )
+        }
 }

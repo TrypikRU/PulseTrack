@@ -23,8 +23,9 @@ record Mutation(string OperationId, string Kind, string Id, [property:JsonRequir
         AllowDuplicateProperties = false
     };
 
-    public bool Valid()
+    public bool Valid(out WorkoutPayload? workout)
     {
+        workout = null;
         if (string.IsNullOrWhiteSpace(OperationId) || OperationId.Length > 256 ||
             string.IsNullOrWhiteSpace(Id) || Id.Length > 256 || BaseVersion < 0 ||
             Kind is not ("exercise" or "template" or "workout")) return false;
@@ -33,7 +34,7 @@ record Mutation(string OperationId, string Kind, string Id, [property:JsonRequir
         {
             if (Kind == "exercise")
                 return JsonSerializer.Deserialize<Exercise>(Payload, Model)?.Id == Id;
-            var workout = JsonSerializer.Deserialize<WorkoutPayload>(Payload, Model);
+            workout = JsonSerializer.Deserialize<WorkoutPayload>(Payload, Model);
             return workout != null && workout.Id == Id && (workout.FinishedAt == null) == (Kind == "template") &&
                 workout.Lifts.All(lift => lift != null && lift.Sets.All(set => set != null && double.IsFinite(set.Kg)));
         }
@@ -50,7 +51,7 @@ sealed partial class Store
 
     public IResult Push(Mutation op, HttpContext context)
     {
-        if (!op.Valid()) return Results.BadRequest();
+        if (!op.Valid(out var workout)) return Results.BadRequest();
         using var db = Open();
         // BEGIN IMMEDIATE serializes the idempotency lookup, version check and both writes.
         using var tx = db.BeginTransaction(deferred: false);
@@ -81,6 +82,8 @@ sealed partial class Store
         var status = 409;
         if (current.Version == op.BaseVersion)
         {
+            if (op.Kind != "exercise" && !UpdateWorkoutKeys(db, tx, op, workout, current.Version))
+                return Results.UnprocessableEntity();
             using var next = Query(db, "UPDATE metadata SET version=version+1 RETURNING version");
             next.Transaction = tx;
             var version = (long)next.ExecuteScalar()!;

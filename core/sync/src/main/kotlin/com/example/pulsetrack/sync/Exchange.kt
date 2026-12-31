@@ -20,6 +20,8 @@ private fun <T> Response<T>.value(): T {
     })
 }
 
+private const val UNPROCESSABLE_ENTITY = 422
+
 internal class Exchange(private val api: SyncApi, private val sessions: Sessions) {
     suspend fun login(password: String): Session = api.login(Login(password)).value()
 
@@ -38,9 +40,13 @@ internal class Exchange(private val api: SyncApi, private val sessions: Sessions
         push: Push,
         ack: suspend (Push, Change) -> Unit,
         conflict: suspend (Push, Change) -> Unit,
+        reject: suspend (Push) -> Unit = { throw SyncFailure(Issue.Rejected) },
     ) {
         val response = authorized { api.push(it, push) }
-        if (response.code() == 409) {
+        if (response.code() == UNPROCESSABLE_ENTITY) {
+            response.errorBody()?.close()
+            reject(push)
+        } else if (response.code() == 409) {
             val text = response.errorBody()?.use { it.string() }
             if (text.isNullOrBlank()) throw SyncFailure(Issue.Server)
             conflict(push, wire.decodeFromString<Change>(text))

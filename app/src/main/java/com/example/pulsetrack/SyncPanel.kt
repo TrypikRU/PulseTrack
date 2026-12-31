@@ -15,6 +15,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.pulsetrack.sync.Issue
 import com.example.pulsetrack.sync.SyncEngine
+import com.example.pulsetrack.sync.SyncStatus
 import com.example.pulsetrack.sync.describeVersion
 import com.example.pulsetrack.workout.QueueState
 import com.example.pulsetrack.workout.SyncConflict
@@ -44,19 +45,9 @@ internal fun SyncPanel(engine: SyncEngine, names: Map<String, String>) {
     val queue by model.queue.collectAsStateWithLifecycle(QueueState())
     HorizontalDivider()
     Text("Синхронизация", style = MaterialTheme.typography.titleLarge)
-    Text(when {
-        status.busy -> "Обмен с сервером…"
-        !status.connected -> "Работа на телефоне"
-        queue.conflicts.isNotEmpty() -> "Выберите версию спорных записей"
-        queue.pending > 0 -> "Есть изменения для отправки"
-        else -> "Синхронизация включена"
-    })
+    Text(status.summary(queue))
     if (status.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    val last = queue.lastSuccess?.let {
-        Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))
-    } ?: "ещё не было"
-    Text("В очереди — ${queue.pending}   ·   Конфликтов — ${queue.conflicts.size}\nПоследний обмен — $last",
-        style = MaterialTheme.typography.bodyMedium)
+    Text(queue.details(), style = MaterialTheme.typography.bodyMedium)
     status.issue?.let { Text(it.message(), color = MaterialTheme.colorScheme.error) }
     if (!status.connected) {
         val password = remember { TextFieldState() }
@@ -95,6 +86,29 @@ internal fun SyncPanel(engine: SyncEngine, names: Map<String, String>) {
                     }
                 }
             }
+        }
+    }
+}
+
+private fun SyncStatus.summary(queue: QueueState) =
+    when {
+        busy -> "Обмен с сервером…"
+        !connected -> "Работа на телефоне"
+        queue.conflicts.isNotEmpty() -> "Выберите версию спорных записей"
+        queue.deferredDownloads > 0 || queue.deferredUploads > 0 -> "Часть записей отложена"
+        queue.pending > 0 -> "Есть изменения для отправки"
+        else -> "Синхронизация включена"
+    }
+
+private fun QueueState.details(): String {
+    val last = lastSuccess?.let {
+        Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))
+    } ?: "ещё не было"
+    return buildString {
+        append("В очереди — $pending   ·   Конфликтов — ${conflicts.size}\nПоследний обмен — $last")
+        if (deferredDownloads > 0 || deferredUploads > 0) {
+            append("\nНе удалось загрузить — $deferredDownloads, отправить — $deferredUploads. ")
+            append("Проверьте упражнения и шаблоны. При следующем обмене приложение повторит попытку.")
         }
     }
 }

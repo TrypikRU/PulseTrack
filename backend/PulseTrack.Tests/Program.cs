@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Data.Sqlite;
 
 var directory = Directory.CreateTempSubdirectory("pulsetrack-");
 var data = directory.FullName;
@@ -53,9 +54,15 @@ static object Op(string operationId, string id, long baseVersion = 0, string kin
     var payload = delete ? null : kind == "exercise"
         ? JsonSerializer.Serialize(new { id, name = operationId, muscle = "A", equipment = "B" })
         : JsonSerializer.Serialize(new { id, name = operationId, finishedAt = kind == "workout" ? 100L : (long?)null,
-            lifts = new[] { new { id = "lift", exerciseId = "squat", sets = new[] { new { id = "set", kg = 5.5 } } } } });
+            lifts = new[] { new { id = $"lift-{id}", exerciseId = "squat", sets = new[] { new { id = $"set-{id}", kg = 5.5 } } } } });
     return new { operationId, kind, id, baseVersion, payload };
 }
+
+static object Plan(string operationId, string id, params object[] lifts) =>
+    new { operationId, kind = "template", id, baseVersion = 0, payload = JsonSerializer.Serialize(new { id, name = id, lifts }) };
+
+static object Lift(string id, string exerciseId, params string[] sets) =>
+    new { id, exerciseId, sets = sets.Select(key => new { id = key }) };
 
 static long Version(JsonElement json) => json.GetProperty("version").GetInt64();
 static bool Same(JsonElement a, JsonElement b) => a.GetRawText() == b.GetRawText();
@@ -137,10 +144,27 @@ try
     Check(Version(resolved) == 3 && Same((await Send("/workouts"))[0], resolved), "resolved");
     var parallel = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Send("/workouts", Op("second", "two"))));
     Check(parallel.All(change => Version(change) == 4), "concurrent duplicate");
-    Check(Version(await Send(push, Op("template", "two", kind: "template"))) == 5, "distinct kinds");
-    var tombstone = await Send(push, Op("delete", "two", 5, "template", true));
+    await Send(push, Plan("collision", "two"), 422);
+    await Send(push, Op("delete-workout", "two", kind: "template", delete: true), 422);
+    await Send(push, Plan("nested", "bad", Lift("a", "squat"), Lift("a", "squat")), 422);
+    await Send(push, Plan("nested", "bad", Lift("a", "squat", "s", "s")), 422);
+    await Send(push, Plan("nested", "bad", Lift("a", "squat", "s"), Lift("b", "squat", "s")), 422);
+    await Send(push, Plan("nested", "bad", Lift(" ", "squat")), 422);
+    await Send(push, Plan("nested", "bad", Lift("a", "squat", "")), 422);
+    await Send(push, Plan("nested", "bad", Lift("lift-one", "squat")), 422);
+    await Send(push, Plan("nested", "bad", Lift("a", "squat", "set-two")), 422);
+    await Send("/workouts/one", new { operationId = "bad-edit", kind = "workout", id = "one", baseVersion = 3,
+        payload = JsonSerializer.Serialize(new { id = "one", name = "edit", finishedAt = 100L,
+            lifts = new[] { Lift("replacement", "squat", "set-two") } }) }, 422);
+    await Send(push, Plan("rollback", "bad", Lift("lift-one", "squat")), 422);
+    Check(Same((await Send("/workouts"))[0], resolved), "failed edit preserves previous payload");
+    await Send(push, new { operationId = "bad-rest", kind = "template", id = "bad", baseVersion = 0,
+        payload = """{"id":"bad","name":"plan","restSetId":"missing"}""" }, 422);
+    Check(Version(await Send(push, Op("template", "plan", kind: "template"))) == 5, "rejections consume no version");
+    await Send("/workouts", Op("reverse", "plan"), 422);
+    var tombstone = await Send(push, Op("delete", "plan", 5, "template", true));
     Check(Version(tombstone) == 6 && tombstone.GetProperty("payload").ValueKind == JsonValueKind.Null, "tombstone");
-    Check(Same(await Send(push, Op("stale", "two", kind: "template"), 409), tombstone), "stale create");
+    Check(Same(await Send(push, Op("stale", "plan", kind: "template"), 409), tombstone), "stale create");
     Check(Version(await Send(push, Op("missing", "none", 10), 409)) == 0, "missing");
     await Stop();
     await Start(false);
@@ -159,6 +183,50 @@ try
     Check(!last.GetProperty("hasMore").GetBoolean() && last.GetProperty("changes").GetArrayLength() == 1 &&
         Version(last.GetProperty("changes")[0]) == 104, "cursor");
     Console.WriteLine("OK ordered paged pull");
+
+    var dependent = Plan("dependent", "custom-plan", Lift("a", "custom", "s"), Lift("b", "custom", "t"));
+    await Send(push, dependent, 422);
+    Check(Version(await Send(push, Op("custom-exercise", "custom", kind: "exercise"))) == 105, "exercise first");
+    var accepted = await Send(push, dependent);
+    Check(Version(accepted) == 106 && Same(accepted, await Send(push, dependent)), "retry after dependency");
+    var stale = Plan("stale-custom", "custom-plan", Lift("a", "missing"));
+    Check(Same(await Send(push, stale, 409), accepted), "version precedes dependency");
+    var competing = await Task.WhenAll(new[] { "red", "blue" }.Select(async id =>
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, push);
+        request.Headers.Authorization = new("Bearer", access);
+        request.Content = JsonContent.Create(Plan(id, id, Lift(id, "squat", "shared")));
+        using var response = await client!.SendAsync(request);
+        return (int)response.StatusCode;
+    }));
+    Check(competing.Order().SequenceEqual(new[] { 200, 422 }), "atomic child ownership");
+    Console.WriteLine("OK Room keys, dependencies, retry, concurrent collision");
+
+    await Stop();
+    // Simulate the old schema in the temporary fixture, including a duplicate owner.
+    using (var db = new SqliteConnection(new SqliteConnectionStringBuilder
+        { DataSource = Path.Combine(data, "pulse.db"), Pooling = false }.ToString()))
+    {
+        db.Open();
+        using var seed = db.CreateCommand();
+        seed.CommandText = """
+            DROP TABLE workout_keys;
+            INSERT INTO records VALUES ('template','legacy',108,$payload);
+            UPDATE metadata SET version=108;
+            """;
+        seed.Parameters.AddWithValue("$payload", JsonSerializer.SerializeToElement(
+            Plan("legacy", "legacy", Lift("a", "absent", "s"))).GetProperty("payload").GetString());
+        seed.ExecuteNonQuery();
+    }
+    await Start(false);
+    Check((await Send("/sync/pull?after=107")).GetProperty("changes").GetArrayLength() == 1, "preserve legacy");
+    Check(Same(await Send(push, dependent), accepted), "legacy replay");
+    await Send(push, Plan("legacy-check", "check", Lift("new", "squat", "s")), 422);
+    await Send(push, Op("repair", "legacy", 108, "template", true));
+    await Send(push, Plan("legacy-check", "check", Lift("a", "squat")), 422);
+    await Send(push, Op("remove", "custom-plan", 106, "template", true));
+    await Send(push, Plan("legacy-check", "check", Lift("a", "squat", "s")));
+    Console.WriteLine("OK legacy index migration, independent repair and key release");
 }
 finally
 {

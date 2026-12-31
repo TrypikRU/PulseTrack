@@ -87,6 +87,14 @@ class ExchangeTest {
         assertEquals(change, conflict)
     }
 
+    @Test fun integrityRejectionDefersOnlyTheCurrentMutation() =
+        runTest {
+            fixture.response = { Response.error(422, "".toResponseBody()) }
+            var deferred: Push? = null
+            exchange.send(push, { _, _ -> fail() }, { _, _ -> fail() }) { deferred = it }
+            assertEquals(push, deferred)
+        }
+
     @Test fun pullAdvancesStrictlyAndRejectsRepeatedPages() = runTest {
         fixture.page = { Page(listOf(change.copy(version = it + 1)), it < 9) }
         assertEquals(listOf(8L, 9L, 10L), exchange.download(7).map { it.version })

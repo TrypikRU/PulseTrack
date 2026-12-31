@@ -28,7 +28,7 @@ private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CO
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val engine = (applicationContext as PulseTrackApplication).engine
-        val issue = engine.sync()
+        val issue = engine.sync(onlyPending = UPLOAD in tags && runAttemptCount == 0)
         return when {
             issue == null -> Result.success()
             issue.retry -> Result.retry()
@@ -61,10 +61,12 @@ internal fun observeSync(context: Context, engine: SyncEngine) {
         }.distinctUntilChanged().collect { revision ->
             if (revision != null) {
                 val request = OneTimeWorkRequestBuilder<SyncWorker>()
+                    .addTag(UPLOAD)
                     .setConstraints(online)
                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, Duration.ofSeconds(30))
                     .build()
-                manager.enqueueUniqueWork(UPLOAD, ExistingWorkPolicy.KEEP, request)
+                // Preserve edits enqueued as the previous worker exits. Empty follow-ups skip HTTP.
+                manager.enqueueUniqueWork(UPLOAD, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
             }
         }
     }

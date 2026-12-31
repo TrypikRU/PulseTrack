@@ -152,7 +152,7 @@ internal interface WorkoutDao {
         ExerciseRow::class, WorkoutRow::class, LiftRow::class, SetRow::class,
         SyncOperation::class, SyncMetadata::class, ReceiptRow::class, PointRow::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class WorkoutDatabase : RoomDatabase() {
@@ -161,6 +161,15 @@ abstract class WorkoutDatabase : RoomDatabase() {
     internal abstract fun watchDao(): WatchDao
 
     companion object {
+        private const val WATCH_SCHEMA = 3
+        private const val DEFERRED_SCHEMA = 4
+        val MIGRATION_3_4 =
+            object : Migration(WATCH_SCHEMA, DEFERRED_SCHEMA) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE sync_operations ADD COLUMN deferred INTEGER NOT NULL DEFAULT 0")
+                }
+            }
+
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE watch_receipts (id TEXT NOT NULL PRIMARY KEY, warning TEXT)")

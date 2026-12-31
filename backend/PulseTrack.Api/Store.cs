@@ -43,6 +43,7 @@ sealed partial class Store
                 operationId TEXT PRIMARY KEY, fingerprint BLOB, status INTEGER, version INTEGER, payload TEXT);
             """, ("account", Guid.NewGuid().ToString()));
         init.ExecuteNonQuery();
+        InitializeWorkoutKeys(db);
         using var account = Query(db, "SELECT account FROM metadata");
         accountId = (string)account.ExecuteScalar()!;
     }

@@ -1,5 +1,8 @@
 package com.example.pulsetrack.wear
 
+import android.os.ParcelFileDescriptor
+import android.os.PowerManager
+import android.view.WindowManager
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -34,7 +37,16 @@ class WatchFlowTest {
         val app = ui.activity.application as WearApp
         require(app.packageName.endsWith(".uitest"))
         val activity = ui.activity
-        ui.runOnUiThread { activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        ui.runOnUiThread { activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        // A cold instrumentation start can outlast the watch's display timeout.
+        val power = requireNotNull(activity.getSystemService(PowerManager::class.java))
+        if (!power.isInteractive) {
+            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            ParcelFileDescriptor
+                .AutoCloseInputStream(automation.executeShellCommand("input keyevent KEYCODE_WAKEUP"))
+                .use { it.readBytes() }
+        }
+        ui.waitUntil(15_000) { power.isInteractive && activity.hasWindowFocus() }
         val controller = app.controller
         val link = WatchLink(app, app.getString(R.string.phone_capability))
         ui.waitUntil(45_000) { controller.state.value.connected }

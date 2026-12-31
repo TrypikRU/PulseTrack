@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.IOException
+import kotlin.time.Duration.Companion.seconds
 
 class WearApp : Application() {
     internal val controller by lazy { WearController(this) }
@@ -40,7 +41,7 @@ internal class WearController(app: Application) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val file = AtomicFile(File(app.noBackupFilesDir, "workout.json"))
     private val json = Json { ignoreUnknownKeys = true }
-    private val link = WatchLink(app, "pulsetrack_phone")
+    private val link = WatchLink(app, app.getString(R.string.phone_capability))
     private val changes = Channel<(Journal) -> Journal>(Channel.UNLIMITED)
     private val sends = Channel<Unit>(Channel.CONFLATED)
     private val reads = Channel<Unit>(Channel.CONFLATED)
@@ -91,7 +92,7 @@ internal class WearController(app: Application) {
         retry()
         scope.launch {
             while (isActive) {
-                delay(30_000L)
+                delay(30.seconds)
                 if (journal.queue.isNotEmpty()) retry()
             }
         }
@@ -142,7 +143,7 @@ internal class WearController(app: Application) {
     }
     fun finish() { changes.trySend { it.finish(System.currentTimeMillis()) } }
     fun dismiss() {
-        changes.trySend { Journal(queue = it.queue, warning = it.warning) }
+        changes.trySend { it.dismiss() }
         retry()
     }
 }

@@ -8,6 +8,10 @@ import com.example.pulsetrack.workout.Lift
 import com.example.pulsetrack.workout.Push
 import com.example.pulsetrack.workout.RoomWorkoutStore
 import com.example.pulsetrack.workout.SyncStore
+import com.example.pulsetrack.workout.WatchAction
+import com.example.pulsetrack.workout.WatchCommand
+import com.example.pulsetrack.workout.WatchPoint
+import com.example.pulsetrack.workout.WearStore
 import com.example.pulsetrack.workout.Workout
 import com.example.pulsetrack.workout.WorkoutDatabase
 import com.example.pulsetrack.workout.asPlan
@@ -28,8 +32,12 @@ class SyncStoreTest {
     private val context = instrumentation.targetContext
     private val file = "sync-test-${UUID.randomUUID()}.db"
     private fun open() = Room.databaseBuilder(context, WorkoutDatabase::class.java, file)
-        .addMigrations(WorkoutDatabase.MIGRATION_1_2, WorkoutDatabase.MIGRATION_2_3, WorkoutDatabase.MIGRATION_3_4)
-        .build()
+        .addMigrations(
+            WorkoutDatabase.MIGRATION_1_2,
+            WorkoutDatabase.MIGRATION_2_3,
+            WorkoutDatabase.MIGRATION_3_4,
+            WorkoutDatabase.MIGRATION_4_5,
+        ).build()
 
     private var db = open()
     private var store = RoomWorkoutStore(db)
@@ -58,9 +66,12 @@ class SyncStoreTest {
         context.deleteDatabase(file)
     }
 
-    @Test fun migrateVersionOneAndBindExactlyOnce() = runBlocking {
+    private fun createLegacyDatabase(
+        version: Int,
+        populate: (android.database.sqlite.SQLiteDatabase) -> Unit,
+    ) {
         db.close()
-        val path = "${WorkoutDatabase::class.java.name}/1.json"
+        val path = "${WorkoutDatabase::class.java.name}/$version.json"
         val schema = instrumentation.context.assets.open(path).bufferedReader().use { JSONObject(it.readText()) }
         val tables = schema.getJSONObject("database").getJSONArray("entities")
         context.openOrCreateDatabase(file, 0, null).use { sql ->
@@ -73,6 +84,32 @@ class SyncStoreTest {
                 val indices = table.optJSONArray("indices") ?: continue
                 for (j in 0 until indices.length()) create(indices.getJSONObject(j))
             }
+            populate(sql)
+            sql.version = version
+        }
+        reopen()
+    }
+
+    @Test
+    fun migrateVersionFourKeepsWatchSamplesAndReceipts() =
+        runBlocking {
+            createLegacyDatabase(4) { sql ->
+                sql.execSQL("INSERT INTO workouts VALUES ('c', 'CURRENT', 'Live', 3, NULL, NULL, NULL)")
+                sql.execSQL("INSERT INTO watch_points VALUES ('c', 10, 90)")
+                sql.execSQL("INSERT INTO watch_receipts VALUES ('old', 'saved')")
+            }
+            val watch = WearStore(db)
+            val samples = listOf(WatchPoint(11, 92))
+            val pulse = WatchCommand("old", "c", WatchAction.PULSE, 11, samples = samples, standalone = true)
+            assertEquals("saved", watch.accept(pulse).warning)
+            assertEquals(listOf(WatchPoint(10, 90)), watch.points("c").first())
+            store.discardCurrent()
+            assertTrue(watch.accept(pulse.copy(id = "late")).warning != null)
+            assertTrue(watch.points("c").first().isEmpty())
+        }
+
+    @Test fun migrateVersionOneAndBindExactlyOnce() = runBlocking {
+        createLegacyDatabase(1) { sql ->
             sql.execSQL("INSERT INTO exercises VALUES ('x', 'Custom', 'A', 'B', 0, 1)")
             sql.execSQL("INSERT INTO exercises VALUES ('squat', 'Squat', 'A', 'B', 1, 0)")
             sql.execSQL("INSERT INTO workouts VALUES ('t', 'TEMPLATE', 'Plan', NULL, NULL, NULL, NULL)")
@@ -80,9 +117,7 @@ class SyncStoreTest {
             sql.execSQL("INSERT INTO workouts VALUES ('c', 'CURRENT', 'Live', 3, NULL, 40, 's')")
             sql.execSQL("INSERT INTO lifts VALUES ('l', 'c', 0, 'x', 30)")
             sql.execSQL("INSERT INTO lift_sets VALUES ('s', 'l', 0, 10, 5.0, 1)")
-            sql.version = 1
         }
-        reopen()
         assertTrue(sync.bind("a"))
         assertEquals(4, sync.state.first().pending)
         val current = checkNotNull(store.data.first().current)

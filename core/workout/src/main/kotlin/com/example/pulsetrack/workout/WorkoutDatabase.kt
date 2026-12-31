@@ -150,9 +150,9 @@ internal interface WorkoutDao {
 @Database(
     entities = [
         ExerciseRow::class, WorkoutRow::class, LiftRow::class, SetRow::class,
-        SyncOperation::class, SyncMetadata::class, ReceiptRow::class, PointRow::class,
+        SyncOperation::class, SyncMetadata::class, ReceiptRow::class, PointRow::class, CancellationRow::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class WorkoutDatabase : RoomDatabase() {
@@ -163,6 +163,14 @@ abstract class WorkoutDatabase : RoomDatabase() {
     companion object {
         private const val WATCH_SCHEMA = 3
         private const val DEFERRED_SCHEMA = 4
+        private const val CANCELLATIONS_SCHEMA = 5
+        val MIGRATION_4_5 =
+            object : Migration(DEFERRED_SCHEMA, CANCELLATIONS_SCHEMA) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE watch_cancellations (workoutId TEXT NOT NULL PRIMARY KEY)")
+                }
+            }
+
         val MIGRATION_3_4 =
             object : Migration(WATCH_SCHEMA, DEFERRED_SCHEMA) {
                 override fun migrate(db: SupportSQLiteDatabase) {

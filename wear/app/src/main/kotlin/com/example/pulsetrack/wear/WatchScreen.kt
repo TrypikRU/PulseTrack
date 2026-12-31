@@ -55,6 +55,7 @@ import com.example.pulsetrack.workout.totalSets
 import com.example.pulsetrack.workout.weightText
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 
 private val Mint = Color(0xFF80F5CB)
 private val Rose = Color(0xFFFF9DA7)
@@ -89,8 +90,8 @@ internal fun WatchScreen(
     MaterialTheme {
         when {
             workout?.finishedAt != null -> WatchPage {
-                Summary(workout, state)
                 SyncStatus(state, retry)
+                Summary(workout, state)
                 Action("Готово", "watchDismiss", state.ready, click = dismiss)
             }
             confirm -> WatchPage {
@@ -123,7 +124,7 @@ internal fun WatchScreen(
                         workout.name.isBlank() -> Caption("Назовите план на телефоне", Rose)
                         workout.totalSets == 0 -> Caption("Добавьте подходы на телефоне", Rose)
                         else -> workout.lifts.forEach { lift ->
-                            Caption("${state.exercise(lift.exerciseId)} · ${lift.sets.size} подх.")
+                            Caption("${state.exercise(lift.exerciseId)} · подходов ${lift.sets.size}")
                         }
                     }
                 }
@@ -151,7 +152,8 @@ private fun ActiveWorkout(
             while (true) {
                 now = System.currentTimeMillis()
                 val remaining = (workout.restUntil ?: 0L) - now
-                delay(if (remaining > 0) (remaining - 1) % 1000 + 1 else 1000L)
+                val nextTick = if (remaining > 0) (remaining - 1) % 1000 + 1 else 1000L
+                delay(nextTick.milliseconds)
             }
         }
     }
@@ -172,7 +174,7 @@ private fun ActiveWorkout(
                 if (remaining > 0) Caption("Далее", Mint)
                 Heading(state.exercise(lift.exerciseId))
                 Caption("Подход ${lift.sets.indexOf(set) + 1} из ${lift.sets.size}")
-                Caption("${set.reps} повт. · ${weightText(set.kg)} кг", Mint)
+                Caption("${set.reps} × ${weightText(set.kg)} кг", Mint)
                 if (remaining <= 0) {
                     Action("Выполнено", "watchComplete", state.ready) { complete(set.id) }
                     val next = workout.lifts.firstOrNull { item ->
@@ -240,8 +242,8 @@ private fun Connection(connected: Boolean) {
 @Composable
 private fun SyncStatus(state: WatchState, retry: () -> Unit) {
     state.conflict?.let { Caption(it, Rose) }
-    if (state.pending > 0) Caption("В очереди · ${state.pending}")
-    if (state.pending > 0 || state.conflict != null) {
+    if (state.pending > 0) {
+        Caption("В очереди · ${state.pending}")
         Action("Повторить", "watchRetry", state.ready, Surface, retry)
     }
 }

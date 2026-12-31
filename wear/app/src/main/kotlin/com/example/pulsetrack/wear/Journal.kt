@@ -69,19 +69,33 @@ internal data class Journal(
     fun receive(frame: Frame): Journal {
         val ack = frame.receipt?.takeIf { it.id == queue.firstOrNull()?.id }
         val next = if (ack == null) this else copy(queue = queue.drop(1), warning = ack.warning ?: warning)
-        val current = frame.plan.current
         // Never roll back unconfirmed actions with a cached phone snapshot.
         if (next.queue.any { it.action != WatchAction.PULSE } || workout?.finishedAt != null) return next
-        if (workout != null && workout.startedAt != null && current?.id != workout.id) {
-            val end = frame.plan.latest?.takeIf { it.id == workout.id }
-            if (end != null) return next.flush().copy(workout = end)
-            if (standalone) return next
-            return Journal(current, frame.plan.names, queue = next.queue,
-                warning = next.warning ?: "Тренировка изменена на телефоне")
+        return next.follow(frame.plan)
+    }
+
+    private fun follow(plan: PhonePlan): Journal {
+        val current = plan.current
+        return when {
+            workout?.id == current?.id -> copy(workout = current, names = plan.names, standalone = false)
+            workout?.startedAt == null -> Journal(current, plan.names, queue = queue, warning = warning)
+            plan.latest?.id == workout.id -> flush().copy(workout = plan.latest)
+            standalone -> this
+
+            // The latest entry may be a later workout. Queue samples under the original ID
+            // before switching plans. Only the phone knows whether that ID was canceled.
+            else ->
+                Journal(
+                    current,
+                    plan.names,
+                    queue = flush().queue,
+                    warning = warning ?: "Тренировка изменена на телефоне",
+                )
         }
-        if (workout?.id != current?.id) {
-            return Journal(current, frame.plan.names, queue = next.queue, warning = next.warning)
-        }
-        return next.copy(workout = current, names = frame.plan.names, standalone = false)
+    }
+
+    fun dismiss(): Journal {
+        if (workout?.finishedAt == null) return this
+        return Journal(queue = queue, warning = warning.takeIf { queue.isNotEmpty() })
     }
 }

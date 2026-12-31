@@ -31,7 +31,7 @@ class RoomWorkoutStore(private val db: WorkoutDatabase) : WorkoutStore {
         db.withTransaction {
             if (readCurrent() != expected) return@withTransaction false
             if (expected != null) {
-                if (replacement == null) db.watchDao().clear(expected.id)
+                if (replacement?.id != expected.id) db.watchDao().cancelWatchSession(expected.id)
                 dao.deleteWorkout(expected.id, WorkoutKind.CURRENT)
             }
             when {
@@ -48,12 +48,14 @@ class RoomWorkoutStore(private val db: WorkoutDatabase) : WorkoutStore {
     }
 
     override suspend fun saveCurrent(workout: Workout) = db.withTransaction {
+        val previous = dao.currentRows().firstOrNull()
+        if (previous != null && previous.id != workout.id) db.watchDao().cancelWatchSession(previous.id)
         dao.discardCurrent()
         insert(workout, WorkoutKind.CURRENT)
     }
 
     override suspend fun discardCurrent() = db.withTransaction {
-        dao.currentRows().firstOrNull()?.let { db.watchDao().clear(it.id) }
+        dao.currentRows().firstOrNull()?.let { db.watchDao().cancelWatchSession(it.id) }
         dao.discardCurrent()
     }
 
@@ -110,7 +112,7 @@ class RoomWorkoutStore(private val db: WorkoutDatabase) : WorkoutStore {
         return PhonePlan(current, names, latest)
     }
 
-    private suspend fun readWorkout(row: WorkoutRow): Workout {
+    internal suspend fun readWorkout(row: WorkoutRow): Workout {
         val sets = dao.workoutSets(row.id).byLift()
         return row.toWorkout(dao.workoutLifts(row.id).map { it.toLift(sets) })
     }
@@ -142,3 +144,9 @@ class RoomWorkoutStore(private val db: WorkoutDatabase) : WorkoutStore {
 }
 
 internal fun Exercise.toRow() = ExerciseRow(id, name, muscle, equipment, favorite, custom)
+
+private suspend fun WatchDao.cancelWatchSession(id: String) {
+    // A delayed standalone FINISH could otherwise recreate the discarded session.
+    cancel(CancellationRow(id))
+    clear(id)
+}

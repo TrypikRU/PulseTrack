@@ -10,6 +10,26 @@
 
 На этапе 11.2 исправлены три замечания по Wear OS. Телефон сверяет завершённые подходы с нужной записью архива, часы передают остаток измерений при смене плана, а отмена занятия блокирует поздние команды. На Pixel 6 Pro прошли 20 проверок хранения данных и миграций, включая переход Room 4 → 5. На Galaxy Watch 6 Classic и Pixel подтверждена передача предупреждения при доставке второго, отличающегося результата через Wear OS Data Layer. Задержка доставки воспроизведена программно без отключения радиосвязи. Порядок [обработки команд и измерений](architecture.md) описан отдельно.
 
+### Этап 11.3. Повторные проверки после исправлений
+
+Добавлены семь регрессионных тестов. Все они работают с отдельной базой Room в памяти и искусственными данными.
+
+- [SyncRecoveryTest](../core/sync/src/androidTest/kotlin/com/example/pulsetrack/sync/SyncRecoveryTest.kt) проверяет отказ сервера с кодом 422, потерю ответа после записи и обрыв загрузки второй страницы во время локальной правки. Тестовая реализация API позволяет воспроизвести каждый сбой в заданный момент.
+- [WearRecoveryTest](../wear/app/src/androidTest/kotlin/com/example/pulsetrack/wear/WearRecoveryTest.kt) проверяет доставку пульса после двух завершённых тренировок, расхождение итогов, отмену и автономное занятие при активной тренировке на телефоне. Обработчик команд телефона работает в процессе теста на часах. Перед повтором каждой команды тест восстанавливает журнал из JSON, а затем дважды передаёт подтверждение.
+
+Для повторного запуска на Windows откройте PowerShell в корне проекта. Подключите телефон и часы. Замените `PHONE` и `WATCH` серийными номерами из вывода `adb devices`. Для установки используйте свободные тестовые пакеты.
+
+```powershell
+./gradlew.bat -PisolatedTests=true :core:sync:assembleDebugAndroidTest :wear:app:assembleDebug :wear:app:assembleDebugAndroidTest
+adb -s PHONE install -t core/sync/build/outputs/apk/androidTest/debug/sync-debug-androidTest.apk
+adb -s PHONE shell am instrument -w -e class com.example.pulsetrack.sync.SyncRecoveryTest com.example.pulsetrack.sync.test/androidx.test.runner.AndroidJUnitRunner
+adb -s WATCH install -t wear/app/build/outputs/apk/debug/app-debug.apk
+adb -s WATCH install -t wear/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s WATCH shell am instrument -w -e class com.example.pulsetrack.wear.WearRecoveryTest com.example.pulsetrack.uitest.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+На Pixel 6 Pro прошли 27 проверок, включая две с [временным сервером](../backend/README.md). На Galaxy Watch 6 Classic прошли четыре новых теста и [проверка обмена с телефоном](architecture.md) через Wear OS Data Layer. Радиосвязь во время проверки оставалась включённой.
+
 ## Результаты запусков
 
 - Основная рабочая копия. Полная пересборка Debug и Release телефона и часов, сборка тестового APK Benchmark, 67 JVM-тестов без пропусков, Android Lint в десяти модулях без замечаний. Release APK без подписи.

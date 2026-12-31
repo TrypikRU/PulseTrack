@@ -118,9 +118,9 @@ private fun List<Reading>.dailySummaries(zone: ZoneId): List<DaySummary> {
 
     fun date(time: Long) = Instant.ofEpochMilli(time).atZone(zone).toLocalDate()
     val dates = sortedSetOf<LocalDate>()
-    for (row in rows) {
-        var day = date(row.start)
-        val last = date(maxOf(row.start, row.end - 1))
+    rows.forEach {
+        var day = date(it.start)
+        val last = date(maxOf(it.start, it.end - 1))
         while (day <= last) {
             dates.add(day)
             day = day.plusDays(1)

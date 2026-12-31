@@ -2,7 +2,6 @@ package com.example.pulsetrack
 
 import android.util.Log
 import androidx.room.Room
-import androidx.room.RoomDatabase
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.pulsetrack.workout.Lift
 import com.example.pulsetrack.workout.LiftSet
@@ -23,7 +22,6 @@ import org.junit.Before
 import org.junit.Test
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.Executor
 import kotlin.time.measureTime
 
 class DatabasePerformanceTest {
@@ -34,10 +32,10 @@ class DatabasePerformanceTest {
         Room
             .databaseBuilder(context, WorkoutDatabase::class.java, file)
             .setQueryCallback(
-                RoomDatabase.QueryCallback { sql, _ ->
+                { sql, _ ->
                     if (sql.startsWith("SELECT")) reads.add(sql)
                 },
-                Executor { it.run() },
+                { it.run() },
             ).build()
     private val store = RoomWorkoutStore(db)
     private val current =

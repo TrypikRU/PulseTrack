@@ -41,7 +41,7 @@ fun SectionScreen(
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
-    val (title, description) = emptyMessage(section)
+    val message = emptyMessage(section)
     key(section) {
         Column(
             modifier =
@@ -76,14 +76,14 @@ fun SectionScreen(
             TrackArtwork(section)
             Spacer(Modifier.height(20.dp))
             Text(
-                title,
+                message.first,
                 style = typography.headlineSmall,
                 textAlign = TextAlign.Center,
                 color = colors.onSurface,
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                description,
+                message.second,
                 modifier = Modifier.widthIn(max = 320.dp),
                 style = typography.bodyLarge,
                 textAlign = TextAlign.Center,

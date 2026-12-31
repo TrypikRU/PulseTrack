@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -47,9 +46,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.pulsetrack.workout.TrainingData
 import com.example.pulsetrack.workout.weightText
 import java.time.LocalDate
-import java.time.Month
 import java.time.ZoneId
-import kotlin.math.max
 
 private const val GESTURE_HINT =
     "Коснитесь точки для просмотра. Сведите или разведите пальцы для масштаба, " +
@@ -219,12 +216,11 @@ private fun TrendCard(
     Card(Modifier.fillMaxWidth(), colors = panelColors()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) content@{
             Text(metric.title, style = MaterialTheme.typography.titleMedium)
-            val result = state
-            if (result is AnalyticsState.Failed && result.request === request) {
+            if (state is AnalyticsState.Failed && state.request === request) {
                 AnalyticsError("Не удалось рассчитать статистику.", actions.retry)
                 return@content
             }
-            if (result !is AnalyticsState.Ready || result.request !== request) {
+            if (state !is AnalyticsState.Ready || state.request !== request) {
                 LinearProgressIndicator(
                     Modifier.fillMaxWidth().semantics {
                         contentDescription = "Расчёт статистики"
@@ -232,15 +228,15 @@ private fun TrendCard(
                 )
                 return@content
             }
-            val total = result.current.total
-            val previous = result.previous
+            val total = state.current.total
+            val previous = state.previous
             Text(
                 "${weightText(metric.value(total))} ${metric.unit}",
                 style = MaterialTheme.typography.headlineLarge,
             )
-            Comparison(result, metric, actions)
+            Comparison(state, metric, actions)
             key(first, request.period, metric, request.exercise, compare) {
-                val current = result.current.series.getValue(metric)
+                val current = state.current.series.getValue(metric)
                 val priorSeries = if (compare) previous?.series?.get(metric).orEmpty() else emptyList()
                 TrendPlot(first, current, priorSeries, metric, height)
             }

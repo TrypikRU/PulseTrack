@@ -105,22 +105,21 @@ private fun Workout.totalsFor(
     var totalReps = 0L
     var load = 0L
     var peak = 0.0
-    for (lift in lifts) {
+    lifts.forEach { lift ->
         checkActive()
-        if (exercise.isNotEmpty() && lift.exerciseId != exercise) continue
-        for (entry in lift.sets) {
+        if (exercise.isNotEmpty() && lift.exerciseId != exercise) return@forEach
+        lift.sets.forEach {
             checkActive()
-            if (!entry.done) continue
-            count++
-            totalReps += entry.reps
-            load += (entry.kg * WEIGHT_SCALE).roundToLong() * entry.reps
-            peak = maxOf(peak, entry.kg)
+            if (it.done) {
+                count++
+                totalReps += it.reps
+                load += (it.kg * WEIGHT_SCALE).roundToLong() * it.reps
+                peak = maxOf(peak, it.kg)
+            }
         }
     }
 
-    return if (count ==
-        0
-    ) {
+    return if (count == 0) {
         null
     } else {
         Totals(1, duration.coerceAtLeast(0) / MILLIS_PER_SECOND, count, totalReps, load, peak)

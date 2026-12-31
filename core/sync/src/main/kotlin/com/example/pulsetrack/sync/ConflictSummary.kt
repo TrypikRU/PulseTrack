@@ -23,13 +23,13 @@ fun describeVersion(
             val item = wire.decodeFromString<Workout>(payload)
             buildString {
                 append(item.name)
-                for (lift in item.lifts) {
+                item.lifts.forEach {
                     appendLine()
-                    append(names[lift.exerciseId] ?: "Упражнение")
-                    append(" · отдых ${lift.restSeconds} с\n")
+                    append(names[it.exerciseId] ?: "Упражнение")
+                    append(" · отдых ${it.restSeconds} с\n")
                     append(
-                        lift.sets.joinToString(" · ") {
-                            "${it.reps} × ${weightText(it.kg)} кг" + if (it.done) " ✓" else ""
+                        it.sets.joinToString(" · ") { entry ->
+                            "${entry.reps} × ${weightText(entry.kg)} кг" + if (entry.done) " ✓" else ""
                         },
                     )
                 }

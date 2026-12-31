@@ -60,17 +60,17 @@ internal interface SyncDao {
     @Query("SELECT count(*) FROM sync_operations WHERE dirty = 1 AND conflicted = 0")
     suspend fun pending(): Int
 
-    @Query("SELECT * FROM sync_operations WHERE deferred = 1")
+    @Query("SELECT * FROM sync_operations WHERE `deferred` = 1")
     suspend fun deferred(): List<SyncOperation>
 
-    @Query("UPDATE sync_operations SET deferred = 0 WHERE dirty = 1 AND deferred = 1")
+    @Query("UPDATE sync_operations SET `deferred` = 0 WHERE dirty = 1 AND `deferred` = 1")
     suspend fun retryUploads()
 
     @Query("SELECT * FROM sync_operations WHERE conflicted = 1 ORDER BY kind, id")
     suspend fun conflicts(): List<SyncOperation>
 
     @Query(
-        """SELECT * FROM sync_operations WHERE dirty = 1 AND conflicted = 0 AND deferred = 0
+        """SELECT * FROM sync_operations WHERE dirty = 1 AND conflicted = 0 AND `deferred` = 0
            ORDER BY operationId IS NULL, kind != 'exercise', rowid LIMIT 1""",
     )
     suspend fun next(): SyncOperation?

@@ -3,6 +3,7 @@ package com.example.pulsetrack.wear
 import com.example.pulsetrack.workout.MAX_BPM
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
 
 internal fun measuredBpm(
     start: Long,
@@ -19,7 +20,7 @@ internal suspend fun waitForRest(
     var remaining = deadline - now()
     if (remaining <= 0) return false
     do {
-        delay(remaining)
+        delay(remaining.milliseconds)
         remaining = deadline - now()
     } while (remaining > 0)
     return isCurrent()

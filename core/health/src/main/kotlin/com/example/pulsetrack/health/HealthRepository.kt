@@ -102,8 +102,8 @@ internal class DemoSource(
         until: Long,
     ): List<Reading> {
         val recent = local?.takeIf { it.start >= from && it.end <= until && it.end > it.start }
-        val end = recent?.end ?: until - Duration.ofMinutes(1).toMillis()
-        val start = recent?.start ?: end - Duration.ofMinutes(45).toMillis()
+        val end = recent?.end ?: (until - Duration.ofMinutes(1).toMillis())
+        val start = recent?.start ?: (end - Duration.ofMinutes(45).toMillis())
         val id = "demo-" + (recent?.id ?: "example")
         val row = Reading("$id-$metric", metric, DEMO, "Демо-часы", start, end, null)
         return listOf(

@@ -90,9 +90,8 @@ internal fun searchResults(
     }.flatMapLatest { request ->
         if (request == null) return@flatMapLatest flowOf(SearchResult.Loading)
         flow<SearchResult> {
-            val (filter, items) = request
-            val result = withContext(dispatcher) { search(items, filter) }
-            emit(SearchResult.Matches(filter, result))
+            val result = withContext(dispatcher) { search(request.second, request.first) }
+            emit(SearchResult.Matches(request.first, result))
         }.catch { error ->
             if (error is CancellationException || error !is Exception) throw error
             emit(SearchResult.Error)

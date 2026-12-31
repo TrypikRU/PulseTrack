@@ -25,23 +25,30 @@ fun KeyboardDismissal(content: @Composable () -> Unit) {
 }
 
 // A field marks its hit during the initial pass, before the window observes it.
-fun Modifier.textInput(): Modifier =
-    composed {
-        val field = LocalFieldTouch.current
-        pointerInput(field) {
-            awaitEachGesture {
-                field.downTime = awaitFirstDown(false, PointerEventPass.Initial).uptimeMillis
-            }
+@Composable
+fun Modifier.textInput(): Modifier {
+    val field = LocalFieldTouch.current
+    return pointerInput(field) {
+        awaitEachGesture {
+            field.downTime = awaitFirstDown(false, PointerEventPass.Initial).uptimeMillis
         }
     }
+}
 
-// Install on each window, including dialog surfaces. Do not consume the tap.
+// Resolve focus where the modifier is attached. Dialogs have their own focus manager.
 fun Modifier.dismissKeyboardOnTap(): Modifier =
     composed {
         val field = LocalFieldTouch.current
         val focus = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current
-        pointerInput(field, focus, keyboard) {
+        val dismiss: () -> Unit =
+            remember(focus, keyboard) {
+                {
+                    focus.clearFocus()
+                    keyboard?.hide()
+                }
+            }
+        pointerInput(field, dismiss) {
             awaitEachGesture {
                 val down = awaitFirstDown(false, PointerEventPass.Final)
                 if (down.uptimeMillis == field.downTime) return@awaitEachGesture
@@ -55,8 +62,7 @@ fun Modifier.dismissKeyboardOnTap(): Modifier =
                     }
                     if (!change.pressed) {
                         if (change.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) {
-                            focus.clearFocus()
-                            keyboard?.hide()
+                            dismiss()
                         }
                     }
                 } while (change.pressed)

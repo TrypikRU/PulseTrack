@@ -152,12 +152,12 @@ internal class HealthStore(
                 db.withTransaction {
                     val rows = if (allowed.isEmpty()) emptyList() else dao.records(demo, allowed.toList())
                     val records =
-                        buildList<Reading> {
-                            for (row in rows) {
-                                if (row.part == 0) {
-                                    add(row.data)
+                        buildList {
+                            rows.forEach {
+                                if (it.part == 0) {
+                                    add(it.data)
                                 } else {
-                                    this[lastIndex] = last().copy(samples = last().samples + row.data.samples)
+                                    this[lastIndex] = last().copy(samples = last().samples + it.data.samples)
                                 }
                             }
                         }
@@ -171,8 +171,9 @@ internal class HealthStore(
         snapshots: Map<Metric, List<Reading>>,
         now: Long,
     ) = db.withTransaction {
-        for ((metric, readings) in snapshots) {
-            val unique = readings.associateBy { it.id }
+        snapshots.entries.forEach { snapshot ->
+            val metric = snapshot.key
+            val unique = snapshot.value.associateBy { it.id }
             dao.remove(demo, metric)
             for (batch in unique.values.chunked(IMPORT_BATCH_SIZE)) {
                 dao.insert(
@@ -189,9 +190,9 @@ internal class HealthStore(
                 )
             }
             if (metric == Metric.SESSION) {
-                for (link in dao.links(demo)) {
-                    val session = unique[link.sessionId]
-                    if (session?.origin != link.origin) dao.unlink(demo, link.sessionId)
+                dao.links(demo).forEach {
+                    val session = unique[it.sessionId]
+                    if (session?.origin != it.origin) dao.unlink(demo, it.sessionId)
                 }
             }
             dao.stamp(ImportedAt(demo, metric, now))

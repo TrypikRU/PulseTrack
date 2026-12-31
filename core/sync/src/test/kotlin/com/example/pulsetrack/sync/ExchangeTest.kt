@@ -21,9 +21,13 @@ class ExchangeTest {
         var response: (String) -> Response<Change> = { error("Unexpected push") }
         var page: (Long) -> Page = { error("Unexpected pull") }
 
-        override suspend fun login(credentials: Login) = Response.success(current)
+        override suspend fun login(credentials: Login): Response<Session> {
+            assertEquals("sample", credentials.password)
+            return Response.success(current)
+        }
 
         override suspend fun refresh(request: Refresh): Response<Session> {
+            assertEquals(current.refreshToken, request.refreshToken)
             refreshCount++
             return Response.success(Session("after", "next", refreshAccount))
         }
@@ -39,7 +43,10 @@ class ExchangeTest {
         override suspend fun pull(
             bearer: String,
             after: Long,
-        ): Response<Page> = Response.success(page(after))
+        ): Response<Page> {
+            assertEquals("Bearer ${current.accessToken}", bearer)
+            return Response.success(page(after))
+        }
 
         override fun read() = current
 
@@ -54,6 +61,11 @@ class ExchangeTest {
     private val exchange = Exchange(fixture, fixture)
     private val push = Push("op", "template", "t", 7, null)
     private val change = Change("template", "t", 8, null)
+
+    @Test fun loginForwardsPasswordAndReturnsSession() =
+        runTest {
+            assertEquals(fixture.current, exchange.login("sample"))
+        }
 
     @Test fun loginUsesServerPasswordField() {
         val credentials = Login("sample")

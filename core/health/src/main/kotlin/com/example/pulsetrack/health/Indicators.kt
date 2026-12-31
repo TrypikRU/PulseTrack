@@ -56,9 +56,9 @@ private fun List<Reading>.mergePulse(
     // Remove only background points, never adjacent samples of a workout series.
     // Use the entire series to decide coverage even when midnight cuts it in two.
     val pulse = mutableListOf<Pulse>()
-    for (record in this) {
-        val radius = if (background.isEmpty()) 0L else record.samples.coverageRadius()
-        for (sample in record.samples) {
+    forEach {
+        val radius = if (background.isEmpty()) 0L else it.samples.coverageRadius()
+        for (sample in it.samples) {
             val time = sample.time
             if (time in start until end) pulse += sample
             if (radius == 0L) continue

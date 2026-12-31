@@ -36,11 +36,7 @@ class SyncEngineTest {
                 val sent = mutableListOf<String>()
                 var pages = 0
                 val api =
-                    object : SyncApi {
-                        override suspend fun login(credentials: Login) = error("Unexpected login")
-
-                        override suspend fun refresh(request: Refresh) = error("Unexpected refresh")
-
+                    object : SignedInApi {
                         override suspend fun push(
                             bearer: String,
                             push: Push,
@@ -53,6 +49,7 @@ class SyncEngineTest {
                             bearer: String,
                             after: Long,
                         ): Response<Page> {
+                            assertEquals("Bearer test", bearer)
                             pages++
                             training.saveTemplate(second)
                             return Response.success(Page(emptyList(), false))

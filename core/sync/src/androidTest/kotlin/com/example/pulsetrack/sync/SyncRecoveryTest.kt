@@ -135,17 +135,13 @@ class SyncRecoveryTest {
         return SyncEngine(SyncStore(db), sessions, Exchange(server, sessions))
     }
 
-    private class Server : SyncApi {
+    private class Server : SignedInApi {
         val requests = mutableListOf<Push>()
         val cursors = mutableListOf<Long>()
         val accepted = mutableMapOf<String, Change>()
         var rejectId: String? = null
         var loseNextResponse = false
         var pageOverride: (suspend (Long) -> Page)? = null
-
-        override suspend fun login(credentials: Login) = error("Unexpected login")
-
-        override suspend fun refresh(request: Refresh) = error("Unexpected refresh")
 
         override suspend fun push(
             bearer: String,

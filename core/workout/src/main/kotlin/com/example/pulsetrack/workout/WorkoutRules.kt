@@ -1,5 +1,7 @@
 package com.example.pulsetrack.workout
 
+import kotlin.math.roundToLong
+
 val Workout.completedSets get() = lifts.sumOf { lift -> lift.sets.count { it.done } }
 val Workout.totalSets get() = lifts.sumOf { it.sets.size }
 
@@ -7,7 +9,7 @@ val Workout.totalSets get() = lifts.sumOf { it.sets.size }
 val Workout.volumeHundredths get() =
     lifts.sumOf { lift ->
         lift.sets.sumOf {
-            if (it.done) Math.round(it.kg * 100) * it.reps else 0L
+            if (it.done) (it.kg * 100).roundToLong() * it.reps else 0L
         }
     }
 val Workout.volumeKg get() = volumeHundredths / 100.0

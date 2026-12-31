@@ -8,7 +8,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
-import java.time.Month
 import java.time.ZoneOffset
 
 class ActivityMetricsTest {

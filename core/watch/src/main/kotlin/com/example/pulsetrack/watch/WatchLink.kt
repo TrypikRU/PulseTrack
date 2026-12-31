@@ -11,7 +11,9 @@ import com.google.android.gms.wearable.PutDataRequest
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.ByteArrayOutputStream
@@ -60,9 +62,13 @@ class WatchLink(
         path: String,
         value: String?,
     ) {
-        val bytes = ByteArrayOutputStream()
-        if (value != null) GZIPOutputStream(bytes).use { it.write(value.encodeToByteArray()) }
-        data.putDataItem(PutDataRequest.create(path).setData(bytes.toByteArray()).setUrgent()).await()
+        val payload =
+            withContext(Dispatchers.IO) {
+                val bytes = ByteArrayOutputStream()
+                if (value != null) GZIPOutputStream(bytes).use { it.write(value.encodeToByteArray()) }
+                bytes.toByteArray()
+            }
+        data.putDataItem(PutDataRequest.create(path).setData(payload).setUrgent()).await()
     }
 
     private suspend fun get(path: String): String? {
@@ -74,7 +80,9 @@ class WatchLink(
                 items.release()
             }
         if (bytes == null || bytes.isEmpty()) return null
-        return GZIPInputStream(bytes.inputStream()).bufferedReader().use { it.readText() }
+        return withContext(Dispatchers.IO) {
+            GZIPInputStream(bytes.inputStream()).bufferedReader().use { it.readText() }
+        }
     }
 }
 

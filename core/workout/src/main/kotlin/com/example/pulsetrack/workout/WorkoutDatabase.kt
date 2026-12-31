@@ -91,8 +91,7 @@ internal data class SetRow(
     val done: Boolean,
 )
 
-@Dao
-internal interface WorkoutDao {
+internal interface WorkoutQueries {
     @Query("SELECT * FROM exercises ORDER BY name, id")
     suspend fun exercises(): List<ExerciseRow>
 
@@ -127,7 +126,10 @@ internal interface WorkoutDao {
            WHERE l.workoutId = :id ORDER BY l.position, s.position""",
     )
     suspend fun workoutSets(id: String): List<SetRow>
+}
 
+@Dao
+internal interface WorkoutDao : WorkoutQueries {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun seed(rows: List<ExerciseRow>)
 

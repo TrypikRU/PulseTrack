@@ -79,26 +79,7 @@ class SyncApiTest {
                         .templates
                         .single { it.id == plan.id },
                 )
-                left.saveTemplate(plan.copy(name = "Телефон А"))
-                right.saveTemplate(plan.copy(name = "Телефон Б"))
-                assertNull(first.sync())
-                assertNull(second.sync())
-                val conflict =
-                    second.queue
-                        .first()
-                        .conflicts
-                        .single()
-                assertNull(second.resolve(conflict, keepLocal = true))
-                assertNull(second.sync())
-                assertNull(first.sync())
-                assertEquals(
-                    "Телефон Б",
-                    left.data
-                        .first()
-                        .templates
-                        .single { it.id == plan.id }
-                        .name,
-                )
+                resolveConcurrentEdits(first, second, left, right, plan)
                 left.deleteTemplate(plan.id)
                 assertNull(first.sync())
                 assertNull(second.sync())
@@ -116,4 +97,33 @@ class SyncApiTest {
                 b.close()
             }
         }
+
+    private suspend fun resolveConcurrentEdits(
+        first: SyncEngine,
+        second: SyncEngine,
+        left: RoomWorkoutStore,
+        right: RoomWorkoutStore,
+        plan: Workout,
+    ) {
+        left.saveTemplate(plan.copy(name = "Телефон А"))
+        right.saveTemplate(plan.copy(name = "Телефон Б"))
+        assertNull(first.sync())
+        assertNull(second.sync())
+        val conflict =
+            second.queue
+                .first()
+                .conflicts
+                .single()
+        assertNull(second.resolve(conflict, keepLocal = true))
+        assertNull(second.sync())
+        assertNull(first.sync())
+        assertEquals(
+            "Телефон Б",
+            left.data
+                .first()
+                .templates
+                .single { it.id == plan.id }
+                .name,
+        )
+    }
 }

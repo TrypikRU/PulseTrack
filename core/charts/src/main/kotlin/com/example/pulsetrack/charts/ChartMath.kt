@@ -134,17 +134,25 @@ fun sampleIndices(
     }
 }
 
+data class PlotBounds(
+    val horizontal: Viewport,
+    val vertical: Axis,
+    val width: Float,
+    val height: Float,
+)
+
 /** Keep a real observation per occupied pixel, without joining gaps or requiring sorted input. */
 inline fun <T> scatterPoints(
     samples: List<T>,
-    horizontal: Viewport,
-    vertical: Axis,
-    width: Float,
-    height: Float,
+    bounds: PlotBounds,
     time: (T) -> Double,
     value: (T) -> Double,
     emit: (Float, Float) -> Unit,
 ) {
+    val width = bounds.width
+    val height = bounds.height
+    val horizontal = bounds.horizontal
+    val vertical = bounds.vertical
     if (width <= 0f || height <= 0f || samples.isEmpty()) return
     // Include both edges. Avoid allocating a grid for sparse data or oversized surfaces.
     val stride = width.toInt() + 1
@@ -155,12 +163,12 @@ inline fun <T> scatterPoints(
         if (t !in horizontal.start..horizontal.end) continue
         val x = horizontal.x(t, width)
         val y = vertical.y(value(sample), height)
-        if (y !in 0f..height) continue
-        if (occupied != null) {
+        if (y in 0f..height) {
             val pixel = y.toInt() * stride + x.toInt()
-            if (occupied[pixel]) continue
-            occupied.set(pixel)
+            if (occupied == null || !occupied[pixel]) {
+                occupied?.set(pixel)
+                emit(x, y)
+            }
         }
-        emit(x, y)
     }
 }

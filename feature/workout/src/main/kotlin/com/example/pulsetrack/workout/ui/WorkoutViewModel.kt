@@ -12,10 +12,12 @@ import com.example.pulsetrack.workout.finishAt
 import com.example.pulsetrack.workout.toggleSet
 import com.example.pulsetrack.workout.withValidRest
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -41,7 +43,7 @@ class WorkoutViewModel(
     internal val saveStatus = status.asStateFlow()
     private val failure = MutableStateFlow(false)
     val failed = failure.asStateFlow()
-    private val writes = Mutex()
+    internal val writes = WorkoutWrites(store, viewModelScope, notices, data)
     private var observing: Job? = null
     private var revision = 0L
     private var persisted: Workout? = null
@@ -78,23 +80,6 @@ class WorkoutViewModel(
             }
     }
 
-    private fun write(
-        onFailure: () -> Unit = { notices.tryEmit("Не удалось записать изменения. Повторите действие.") },
-        operation: suspend () -> Unit,
-    ) {
-        viewModelScope.launch {
-            writes.withLock {
-                try {
-                    operation()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    onFailure()
-                }
-            }
-        }
-    }
-
     private suspend fun replace(value: Workout?): Boolean {
         if (store.replaceCurrent(persisted, value)) {
             persisted = value
@@ -116,7 +101,7 @@ class WorkoutViewModel(
         status.value = SaveStatus.Saving
         state.update { it?.copy(current = value) }
         val version = ++revision
-        write(onFailure = {
+        writes.write(onFailure = {
             if (version == revision) status.value = SaveStatus.Unsaved
         }) {
             if (version != revision) return@write
@@ -160,7 +145,7 @@ class WorkoutViewModel(
         status.value = SaveStatus.Closing
         val version = ++revision
         state.update { it?.copy(current = null) }
-        write(onFailure = {
+        writes.write(onFailure = {
             state.update { it?.copy(current = current) }
             status.value = SaveStatus.Unsaved
             notices.tryEmit("Действие не выполнено. Тренировка осталась открытой.")
@@ -172,9 +157,35 @@ class WorkoutViewModel(
             status.value = SaveStatus.Ready
         }
     }
+}
+
+internal class WorkoutWrites(
+    private val store: WorkoutStore,
+    private val scope: CoroutineScope,
+    private val notices: MutableSharedFlow<String>,
+    private val snapshots: StateFlow<TrainingData?>,
+) {
+    private val writes = Mutex()
+
+    fun write(
+        onFailure: () -> Unit = { notices.tryEmit("Не удалось записать изменения. Повторите действие.") },
+        operation: suspend () -> Unit,
+    ) {
+        scope.launch {
+            writes.withLock {
+                try {
+                    operation()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    onFailure()
+                }
+            }
+        }
+    }
 
     fun saveTemplate(title: String) {
-        val data = state.value ?: return
+        val data = snapshots.value ?: return
         val template = data.current?.asPlan(title) ?: return
         val existing = data.templates.find { it.name.equals(template.name, ignoreCase = true) }
         write {

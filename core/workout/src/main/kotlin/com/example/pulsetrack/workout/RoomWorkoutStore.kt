@@ -10,24 +10,25 @@ class RoomWorkoutStore(
 ) : WorkoutStore {
     private val dao = db.workoutDao()
     private val outbox = db.syncDao()
+    internal val reader = WorkoutReader(dao)
 
     val currentSession: Flow<Workout?> =
         db.invalidationTracker
             .createFlow("workouts", "lifts", "lift_sets")
-            .map { db.withTransaction { readCurrent() } }
+            .map { db.withTransaction { reader.readCurrent() } }
             .distinctUntilChanged()
 
     val watchPlan: Flow<PhonePlan> =
         db.invalidationTracker
             .createFlow("exercises", "workouts", "lifts", "lift_sets")
-            .map { db.withTransaction { readWatchPlan() } }
+            .map { db.withTransaction { reader.readWatchPlan() } }
             .distinctUntilChanged()
 
     // Все четыре таблицы читаем одним снимком, включая переход тренировки в историю.
     override val data: Flow<TrainingData> =
         db.invalidationTracker
             .createFlow("exercises", "workouts", "lifts", "lift_sets")
-            .map { db.withTransaction { readData() } }
+            .map { db.withTransaction { reader.readData() } }
             .distinctUntilChanged()
 
     override suspend fun seed() = dao.seed(exerciseCatalog.map { it.toRow() })
@@ -37,7 +38,7 @@ class RoomWorkoutStore(
         replacement: Workout?,
     ): Boolean =
         db.withTransaction {
-            if (readCurrent() != expected) return@withTransaction false
+            if (reader.readCurrent() != expected) return@withTransaction false
             if (expected != null) {
                 if (replacement?.id != expected.id) db.watchDao().cancelWatchSession(expected.id)
                 dao.deleteWorkout(expected.id, WorkoutKind.CURRENT)
@@ -121,50 +122,6 @@ class RoomWorkoutStore(
                     SetRow(set.id, lift.id, index, set.reps, set.kg, set.done)
                 }
             },
-        )
-    }
-
-    // Call inside the same transaction as the subsequent phone or watch update.
-    internal suspend fun readCurrent(): Workout? {
-        val row = dao.currentRows().ifEmpty { return null }.single()
-        return readWorkout(row)
-    }
-
-    private suspend fun readWatchPlan(): PhonePlan {
-        val current = readCurrent()
-        val latest = dao.latestHistory()?.let { readWorkout(it) }
-        val ids = listOfNotNull(current?.id, latest?.id)
-        val names = if (ids.isEmpty()) emptyMap() else dao.exerciseNames(ids).associate { it.id to it.name }
-        return PhonePlan(current, names, latest)
-    }
-
-    internal suspend fun readWorkout(row: WorkoutRow): Workout {
-        val sets = dao.workoutSets(row.id).byLift()
-        return row.toWorkout(dao.workoutLifts(row.id).map { it.toLift(sets) })
-    }
-
-    private fun List<SetRow>.byLift() = groupBy({ it.liftId }) { LiftSet(it.id, it.reps, it.kg, it.done) }
-
-    private fun LiftRow.toLift(sets: Map<String, List<LiftSet>>) = Lift(id, exerciseId, restSeconds, sets[id].orEmpty())
-
-    private fun WorkoutRow.toWorkout(lifts: List<Lift>) =
-        Workout(id, name, lifts, startedAt, finishedAt, restUntil, restSetId)
-
-    internal suspend fun readData(): TrainingData {
-        val sets = dao.sets().byLift()
-        val lifts = dao.lifts().groupBy({ it.workoutId }) { it.toLift(sets) }
-        val workouts =
-            dao.workouts().groupBy({ it.kind }) {
-                it.toWorkout(lifts[it.id].orEmpty())
-            }
-        return TrainingData(
-            exercises =
-                dao.exercises().map {
-                    Exercise(it.id, it.name, it.muscle, it.equipment, it.favorite, it.custom)
-                },
-            current = workouts[WorkoutKind.CURRENT]?.single(),
-            templates = workouts[WorkoutKind.TEMPLATE].orEmpty(),
-            history = workouts[WorkoutKind.HISTORY].orEmpty(),
         )
     }
 }

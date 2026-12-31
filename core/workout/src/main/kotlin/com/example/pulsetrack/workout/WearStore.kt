@@ -148,12 +148,12 @@ class WearStore(
     ): String? =
         when {
             command.action != WatchAction.FINISH -> "Тренировка уже завершена на телефоне"
-            training.readWorkout(row).matches(command.snapshot) -> null
+            training.reader.readWorkout(row).matches(command.snapshot) -> null
             else -> "Подходы отличаются. В журнале сохранена версия телефона"
         }
 
     private suspend fun applyAction(command: WatchCommand): String? {
-        val current = training.readCurrent()
+        val current = training.reader.readCurrent()
         if (current == null || current.id != command.workoutId) {
             return standalone(command, current)
         }

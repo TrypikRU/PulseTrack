@@ -51,6 +51,18 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
+private fun Workout.moveExercise(
+    from: String,
+    to: String,
+): Workout {
+    val items = lifts.toMutableList()
+    val start = items.indexOfFirst { it.id == from }
+    val end = items.indexOfFirst { it.id == to }
+    if (start < 0 || end < 0) return this
+    items.add(end, items.removeAt(start))
+    return copy(lifts = items)
+}
+
 @Composable
 internal fun ReorderArea(
     list: LazyListState,
@@ -63,17 +75,7 @@ internal fun ReorderArea(
     val drag =
         remember(list) {
             ExerciseDrag(list) { from, to ->
-                change { current ->
-                    val items = current.lifts.toMutableList()
-                    val start = items.indexOfFirst { it.id == from }
-                    val end = items.indexOfFirst { it.id == to }
-                    if (start < 0 || end < 0) {
-                        current
-                    } else {
-                        items.add(end, items.removeAt(start))
-                        current.copy(lifts = items)
-                    }
-                }
+                change { it.moveExercise(from, to) }
             }
         }
     val edge = with(LocalDensity.current) { 56.dp.toPx() }

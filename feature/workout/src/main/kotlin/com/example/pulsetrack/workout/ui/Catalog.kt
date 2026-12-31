@@ -52,12 +52,12 @@ import com.example.pulsetrack.workout.weightText
 @Composable
 internal fun Catalog(
     data: TrainingData,
-    pick: Boolean,
     search: CatalogSearch,
     save: (Exercise) -> Unit,
     back: () -> Unit,
-    add: (Exercise) -> Unit,
+    add: ((Exercise) -> Unit)?,
 ) {
+    val pick = add != null
     val filter by search.filter.collectAsStateWithLifecycle()
     val state by search.result.collectAsStateWithLifecycle()
     var creating by rememberSaveable { mutableStateOf(false) }
@@ -73,38 +73,8 @@ internal fun Catalog(
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(back) { Text("Назад") }
-                    TextButton({ creating = true }, Modifier.testTag("newExercise")) { Text("+ Своё упражнение") }
-                }
-                Heading(if (pick) "Добавить упражнение" else "Упражнения")
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    filter.query,
-                    { search.edit(filter.copy(query = it)) },
-                    Modifier.fillMaxWidth().textInput().testTag("search"),
-                    label = { Text("Поиск по названию") },
-                    singleLine = true,
-                    trailingIcon = {
-                        if (filter.query.isNotEmpty()) {
-                            TextButton(
-                                { search.edit(filter.copy(query = "")) },
-                            ) { Text("Сброс") }
-                        }
-                    },
-                )
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FilterChip(
-                        filter.favorites,
-                        { search.edit(filter.copy(favorites = !filter.favorites)) },
-                        { Text("★ Избранное") },
-                    )
-                    Choice("Мышцы", filter.muscle, options.muscles) { search.edit(filter.copy(muscle = it)) }
-                    Choice("Инвентарь", filter.gear, options.equipment) { search.edit(filter.copy(gear = it)) }
-                }
+                CatalogHeader(pick, back) { creating = true }
+                CatalogFilters(filter, options, search)
                 when {
                     state is SearchResult.Error -> TextButton(search::retry) { Text("Ошибка поиска. Повторить") }
                     results == null -> Hint("Поиск…")
@@ -121,36 +91,8 @@ internal fun Catalog(
             }
         }
         items(results.orEmpty(), key = { it.id }) { exercise ->
-            Card(
-                onClick = { if (pick) add(exercise) else detail = exercise.id },
-                modifier = Modifier.fillMaxWidth().testTag("exercise/${exercise.id}"),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-            ) {
-                Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(start = 4.dp)) {
-                        Text(exercise.name, style = MaterialTheme.typography.titleMedium)
-                        Hint("${exercise.muscle}  ·  ${exercise.equipment}" + if (exercise.custom) "  ·  Своё" else "")
-                    }
-                    IconButton(
-                        { save(exercise.copy(favorite = !exercise.favorite)) },
-                        Modifier.testTag("favorite/${exercise.id}").semantics {
-                            contentDescription = if (exercise.favorite) "Убрать из избранного" else "В избранное"
-                        },
-                    ) {
-                        Text(
-                            if (exercise.favorite) "★" else "☆",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    if (pick) {
-                        Text(
-                            "+",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
+            ExerciseItem(exercise, pick, save) {
+                if (add != null) add(exercise) else detail = exercise.id
             }
         }
     }
@@ -163,11 +105,101 @@ internal fun Catalog(
         ) { item ->
             save(item)
             creating = false
-            if (pick) add(item) else search.edit(SearchFilter(query = item.name))
+            if (add != null) add(item) else search.edit(SearchFilter(query = item.name))
         }
     }
-    data.exercises.find { it.id == detail }?.let { exercise ->
-        ExerciseHistory(data, exercise) { detail = "" }
+    if (detail.isNotEmpty()) {
+        data.exercises.find { it.id == detail }?.let { exercise ->
+            ExerciseHistory(data, exercise) { detail = "" }
+        }
+    }
+}
+
+@Composable
+private fun CatalogHeader(
+    pick: Boolean,
+    back: () -> Unit,
+    create: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        TextButton(back) { Text("Назад") }
+        TextButton(create, Modifier.testTag("newExercise")) { Text("+ Своё упражнение") }
+    }
+    Heading(if (pick) "Добавить упражнение" else "Упражнения")
+    Spacer(Modifier.height(12.dp))
+}
+
+@Composable
+private fun CatalogFilters(
+    filter: SearchFilter,
+    options: CatalogOptions,
+    search: CatalogSearch,
+) {
+    OutlinedTextField(
+        filter.query,
+        { search.edit(filter.copy(query = it)) },
+        Modifier.fillMaxWidth().textInput().testTag("search"),
+        label = { Text("Поиск по названию") },
+        singleLine = true,
+        trailingIcon = {
+            if (filter.query.isNotEmpty()) {
+                TextButton(
+                    { search.edit(filter.copy(query = "")) },
+                ) { Text("Сброс") }
+            }
+        },
+    )
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FilterChip(
+            filter.favorites,
+            { search.edit(filter.copy(favorites = !filter.favorites)) },
+            { Text("★ Избранное") },
+        )
+        Choice("Мышцы", filter.muscle, options.muscles) { search.edit(filter.copy(muscle = it)) }
+        Choice("Инвентарь", filter.gear, options.equipment) { search.edit(filter.copy(gear = it)) }
+    }
+}
+
+@Composable
+private fun ExerciseItem(
+    exercise: Exercise,
+    pick: Boolean,
+    save: (Exercise) -> Unit,
+    open: () -> Unit,
+) {
+    Card(
+        onClick = open,
+        modifier = Modifier.fillMaxWidth().testTag("exercise/${exercise.id}"),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(start = 4.dp)) {
+                Text(exercise.name, style = MaterialTheme.typography.titleMedium)
+                Hint("${exercise.muscle}  ·  ${exercise.equipment}" + if (exercise.custom) "  ·  Своё" else "")
+            }
+            IconButton(
+                { save(exercise.copy(favorite = !exercise.favorite)) },
+                Modifier.testTag("favorite/${exercise.id}").semantics {
+                    contentDescription = if (exercise.favorite) "Убрать из избранного" else "В избранное"
+                },
+            ) {
+                Text(
+                    if (exercise.favorite) "★" else "☆",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            if (pick) {
+                Text(
+                    "+",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
     }
 }
 

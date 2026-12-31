@@ -241,41 +241,48 @@ class SyncStoreTest {
             assertEquals(5L, retry.baseVersion)
             assertEquals(conflict.local, retry.payload)
             sync.ack(retry, retry.accepted(6))
-            store.deleteTemplate(plan.id)
-            sync.apply(listOf(remote.copy(version = 7)))
-            assertNull(sync.next())
-            assertNull(
-                sync.state
-                    .first()
-                    .conflicts
-                    .single()
-                    .local,
-            )
-            assertTrue(
-                sync.resolve(
-                    sync.state
-                        .first()
-                        .conflicts
-                        .single(),
-                    keepLocal = false,
-                ),
-            )
-            assertEquals(
-                "Other",
-                store.data
-                    .first()
-                    .templates
-                    .single()
-                    .name,
-            )
-            assertTrue(
-                sync.state
-                    .first()
-                    .conflicts
-                    .isEmpty(),
-            )
-            assertNull(sync.next())
+            acceptRemoteAfterLocalDeletion(plan.id, remote)
         }
+
+    private suspend fun acceptRemoteAfterLocalDeletion(
+        planId: String,
+        remote: Change,
+    ) {
+        store.deleteTemplate(planId)
+        sync.apply(listOf(remote.copy(version = 7)))
+        assertNull(sync.next())
+        assertNull(
+            sync.state
+                .first()
+                .conflicts
+                .single()
+                .local,
+        )
+        assertTrue(
+            sync.resolve(
+                sync.state
+                    .first()
+                    .conflicts
+                    .single(),
+                keepLocal = false,
+            ),
+        )
+        assertEquals(
+            "Other",
+            store.data
+                .first()
+                .templates
+                .single()
+                .name,
+        )
+        assertTrue(
+            sync.state
+                .first()
+                .conflicts
+                .isEmpty(),
+        )
+        assertNull(sync.next())
+    }
 
     @Test fun completedWorkoutConflictReplacesAllSetsWithoutTouchingCurrent() =
         runBlocking {

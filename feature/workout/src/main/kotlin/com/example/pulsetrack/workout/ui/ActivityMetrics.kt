@@ -87,29 +87,44 @@ internal fun dailyTotals(
         val finishedAt = session.finishedAt
         checkActive()
         if (startedAt == null || startedAt !in starts || finishedAt == null) continue
-        val day = Instant.ofEpochMilli(startedAt).atZone(zone).toLocalDate()
-        var count = 0
-        var totalReps = 0L
-        var load = 0L
-        var peak = 0.0
-        for (lift in session.lifts) {
-            checkActive()
-            if (exercise.isNotEmpty() && lift.exerciseId != exercise) continue
-            for (entry in lift.sets) {
-                checkActive()
-                if (!entry.done) continue
-                count++
-                totalReps += entry.reps
-                load += (entry.kg * WEIGHT_SCALE).roundToLong() * entry.reps
-                peak = maxOf(peak, entry.kg)
-            }
-        }
-        if (count > 0) {
-            days[day] = days.getOrDefault(day, Totals()) +
-                Totals(1, (finishedAt - startedAt).coerceAtLeast(0) / MILLIS_PER_SECOND, count, totalReps, load, peak)
+        val totals = session.totalsFor(exercise, finishedAt - startedAt, checkActive)
+        if (totals != null) {
+            val day = Instant.ofEpochMilli(startedAt).atZone(zone).toLocalDate()
+            days[day] = days.getOrDefault(day, Totals()) + totals
         }
     }
     return days
+}
+
+private fun Workout.totalsFor(
+    exercise: String,
+    duration: Long,
+    checkActive: () -> Unit,
+): Totals? {
+    var count = 0
+    var totalReps = 0L
+    var load = 0L
+    var peak = 0.0
+    for (lift in lifts) {
+        checkActive()
+        if (exercise.isNotEmpty() && lift.exerciseId != exercise) continue
+        for (entry in lift.sets) {
+            checkActive()
+            if (!entry.done) continue
+            count++
+            totalReps += entry.reps
+            load += (entry.kg * WEIGHT_SCALE).roundToLong() * entry.reps
+            peak = maxOf(peak, entry.kg)
+        }
+    }
+
+    return if (count ==
+        0
+    ) {
+        null
+    } else {
+        Totals(1, duration.coerceAtLeast(0) / MILLIS_PER_SECOND, count, totalReps, load, peak)
+    }
 }
 
 internal fun Map<LocalDate, Totals>.series(

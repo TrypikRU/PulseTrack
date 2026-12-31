@@ -45,22 +45,21 @@ fun Modifier.dismissKeyboardOnTap(): Modifier =
             awaitEachGesture {
                 val down = awaitFirstDown(false, PointerEventPass.Final)
                 if (down.uptimeMillis == field.downTime) return@awaitEachGesture
-                while (true) {
+                do {
                     val changes = awaitPointerEvent(PointerEventPass.Initial).changes
-                    val change = changes.singleOrNull() ?: break
+                    val change = changes.singleOrNull() ?: return@awaitEachGesture
                     if (change.id != down.id ||
                         (change.position - down.position).getDistance() > viewConfiguration.touchSlop
                     ) {
-                        break
+                        return@awaitEachGesture
                     }
                     if (!change.pressed) {
                         if (change.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) {
                             focus.clearFocus()
                             keyboard?.hide()
                         }
-                        break
                     }
-                }
+                } while (change.pressed)
             }
         }
     }

@@ -48,26 +48,7 @@ class ExerciseService : Service() {
             controller.state.value.workout?.takeIf {
                 it.startedAt != null && it.finishedAt == null
             }
-        try {
-            notifications.createNotificationChannels(
-                listOf(
-                    NotificationChannel(TRACKING, "Тренировка", NotificationManager.IMPORTANCE_LOW),
-                    NotificationChannel(REST, "Отдых", NotificationManager.IMPORTANCE_DEFAULT),
-                ),
-            )
-            startForeground(
-                TRACKING_ID,
-                notification(TRACKING, "Идёт тренировка")
-                    .setOngoing(true)
-                    .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-                    .build(),
-            )
-        } catch (_: RuntimeException) {
-            controller.sensorStatus("Не удалось запустить фоновое отслеживание")
-            stopSelf(startId)
-            return START_NOT_STICKY
-        }
-        if (active == null) {
+        if (!startTracking() || active == null) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -101,6 +82,27 @@ class ExerciseService : Service() {
         }
         return START_STICKY
     }
+
+    private fun startTracking(): Boolean =
+        try {
+            notifications.createNotificationChannels(
+                listOf(
+                    NotificationChannel(TRACKING, "Тренировка", NotificationManager.IMPORTANCE_LOW),
+                    NotificationChannel(REST, "Отдых", NotificationManager.IMPORTANCE_DEFAULT),
+                ),
+            )
+            startForeground(
+                TRACKING_ID,
+                notification(TRACKING, "Идёт тренировка")
+                    .setOngoing(true)
+                    .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+                    .build(),
+            )
+            true
+        } catch (_: RuntimeException) {
+            controller.sensorStatus("Не удалось запустить фоновое отслеживание")
+            false
+        }
 
     private data class RestState(
         val deadline: Long?,
@@ -209,12 +211,12 @@ class ExerciseService : Service() {
             ) {
                 context.stopService(intent)
                 controller.sensorStatus("Для работы в фоне разрешите доступ к пульсу или активности")
-                return
-            }
-            try {
-                context.startForegroundService(intent)
-            } catch (_: RuntimeException) {
-                controller.sensorStatus("Откройте тренировку для возобновления измерений")
+            } else {
+                try {
+                    context.startForegroundService(intent)
+                } catch (_: RuntimeException) {
+                    controller.sensorStatus("Откройте тренировку для возобновления измерений")
+                }
             }
         }
     }

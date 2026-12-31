@@ -48,17 +48,15 @@ internal data class Journal(
         ).append(WatchAction.START, now, snapshot = active)
     }
 
+    private val activeWorkout: Workout?
+        get() = workout?.takeIf { it.startedAt != null && it.finishedAt == null }
+
     fun complete(
         id: String,
         now: Long,
     ): Journal {
-        val active = workout ?: return this
-        if (active.startedAt == null ||
-            active.finishedAt != null ||
-            active.lifts.none { lift -> lift.sets.any { it.id == id && !it.done } }
-        ) {
-            return this
-        }
+        val active = activeWorkout
+        if (active == null || active.lifts.none { lift -> lift.sets.any { it.id == id && !it.done } }) return this
         return copy(workout = active.toggleSet(id, now)).append(WatchAction.COMPLETE, now, id)
     }
 
@@ -72,8 +70,8 @@ internal data class Journal(
     }
 
     fun finish(now: Long): Journal {
-        val active = workout ?: return this
-        if (active.startedAt == null || active.finishedAt != null || active.completedSets == 0) return this
+        val active = activeWorkout
+        if (active == null || active.completedSets == 0) return this
         val finished = active.finishAt(now)
         return flush().copy(workout = finished).append(WatchAction.FINISH, now, snapshot = finished)
     }
@@ -82,14 +80,9 @@ internal data class Journal(
         id: String,
         point: WatchPoint,
     ): Journal {
-        if (workout?.id != id ||
-            workout.finishedAt != null ||
-            point.time < (workout.startedAt ?: return this) ||
-            point.time <= (last?.time ?: 0) ||
-            point.bpm !in 1..MAX_BPM
-        ) {
-            return this
-        }
+        val start = activeWorkout?.takeIf { it.id == id }?.startedAt
+        val validTime = start != null && point.time >= start && point.time > (last?.time ?: 0)
+        if (!validTime || point.bpm !in 1..MAX_BPM) return this
         val next =
             copy(
                 last = point,

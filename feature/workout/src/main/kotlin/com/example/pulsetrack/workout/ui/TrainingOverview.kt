@@ -6,7 +6,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -57,7 +55,6 @@ import androidx.compose.ui.unit.dp
 import com.example.pulsetrack.workout.TrainingData
 import com.example.pulsetrack.workout.completedSets
 import com.example.pulsetrack.workout.durationText
-import com.example.pulsetrack.workout.totalSets
 import com.example.pulsetrack.workout.volumeHundredths
 import com.example.pulsetrack.workout.volumeKg
 import com.example.pulsetrack.workout.weightText
@@ -68,8 +65,7 @@ import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.minutes
 
 @Composable
-fun TrainingOverview(
-    data: TrainingData,
+fun TrainingData.TrainingOverview(
     statistics: Boolean,
     modifier: Modifier,
     health: @Composable () -> Unit,
@@ -85,9 +81,9 @@ fun TrainingOverview(
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val area = Modifier.widthIn(max = 1200.dp).fillMaxSize()
         if (statistics) {
-            Statistics(data, today, area, pulse)
+            Statistics(this@TrainingOverview, today, area, pulse)
         } else {
-            Dashboard(data, today, area, health, open)
+            Dashboard(this@TrainingOverview, today, area, health, open)
         }
     }
 }
@@ -109,46 +105,11 @@ private fun Dashboard(
     val week = remember(days, start) { days.series(start, start.plusWeeks(1)) }
     val sum = remember(week) { week.total() }
     val before = remember(days, start) { days.series(start.minusWeeks(1), start).total() }
-    var chosen by rememberSaveable(start) { mutableIntStateOf(if (offset == 0) today.dayOfWeek.value - 1 else 0) }
+    val initialDay = if (offset == 0) today.dayOfWeek.value - 1 else 0
     val best = remember(data.history) { data.history.maxByOrNull { it.volumeHundredths } }
     val total = remember(days) { days.values.toList().total() }
     WorkoutColumns(modifier.padding(horizontal = 12.dp), first = {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("PulseTrack", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                Text(
-                    if (user.name.isBlank()) "Обзор" else "Привет, ${user.name}!",
-                    style = MaterialTheme.typography.headlineLarge,
-                )
-            }
-            Box(
-                Modifier.size(44.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    user.name
-                        .take(1)
-                        .uppercase()
-                        .ifEmpty { "PT" },
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-            }
-        }
-        data.current?.let {
-            Card(
-                open,
-                Modifier.fillMaxWidth(),
-                colors =
-                    CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-            ) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(if (it.startedAt == null) "План тренировки" else "Сейчас на тренировке")
-                    Text(it.name.ifBlank { "Без названия" }, style = MaterialTheme.typography.titleLarge)
-                    Text("${it.completedSets} из ${it.totalSets} подх.   ·   Продолжить  →")
-                }
-            }
-        }
+        DashboardHeader(user, data, open)
         PeriodHeader(
             "${shortDate.format(start)} — ${shortDate.format(start.plusDays(6))}",
             offset,
@@ -158,28 +119,7 @@ private fun Dashboard(
         )
         Rings(sum, user)
     }) {
-        Card(Modifier.fillMaxWidth(), colors = panelColors()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Объём за неделю", style = MaterialTheme.typography.titleMedium)
-                Text("${weightText(sum.kg)} кг", style = MaterialTheme.typography.headlineLarge)
-                Difference(sum.kg, before.kg, "кг", "к прошлой неделе")
-                WeeklyBars(week, chosen) { chosen = it }
-                HorizontalDivider()
-                AnimatedContent(chosen, label = "День недели") { index ->
-                    val day = week[index]
-                    Column {
-                        Text(shortDate.format(start.plusDays(index.toLong())), fontWeight = FontWeight.Bold)
-                        Hint(
-                            if (day.sessions == 0) {
-                                "Нет завершённых тренировок"
-                            } else {
-                                "${day.sessions} трен.   ·   ${day.sets} подх.   ·   ${weightText(day.kg)} кг"
-                            },
-                        )
-                    }
-                }
-            }
-        }
+        WeeklyVolume(week, sum, before, start, initialDay)
         if (data.current == null) Button(open, Modifier.fillMaxWidth()) { Text("К тренировкам  →") }
         health()
         if (best != null) {
@@ -193,6 +133,39 @@ private fun Dashboard(
             }
             Heading("Последняя тренировка")
             SessionCard(data.history.first(), open)
+        }
+    }
+}
+
+@Composable
+private fun WeeklyVolume(
+    week: List<Totals>,
+    sum: Totals,
+    before: Totals,
+    start: LocalDate,
+    initialDay: Int,
+) {
+    var chosen by rememberSaveable(start) { mutableIntStateOf(initialDay) }
+    Card(Modifier.fillMaxWidth(), colors = panelColors()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Объём за неделю", style = MaterialTheme.typography.titleMedium)
+            Text("${weightText(sum.kg)} кг", style = MaterialTheme.typography.headlineLarge)
+            Difference(sum.kg, before.kg, "кг", "к прошлой неделе")
+            WeeklyBars(week, chosen) { chosen = it }
+            HorizontalDivider()
+            AnimatedContent(chosen, label = "День недели") { index ->
+                val day = week[index]
+                Column {
+                    Text(shortDate.format(start.plusDays(index.toLong())), fontWeight = FontWeight.Bold)
+                    Hint(
+                        if (day.sessions == 0) {
+                            "Нет завершённых тренировок"
+                        } else {
+                            "${day.sessions} трен.   ·   ${day.sets} подх.   ·   ${weightText(day.kg)} кг"
+                        },
+                    )
+                }
+            }
         }
     }
 }

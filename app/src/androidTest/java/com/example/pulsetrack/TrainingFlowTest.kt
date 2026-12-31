@@ -87,30 +87,8 @@ class TrainingFlowTest {
         // Never create example workouts in the user's database.
         assumeTrue(compose.activity.packageName.endsWith(".uitest"))
         val store = compose.activity.store
-        click("tab/workouts")
-        click("openWorkout")
-        node("workoutName").performTextReplacement("Грудь")
-        click("addExercise")
-        node("search").performTextReplacement("жим штанги лежа")
-        click("exercise/bench-press")
-        click("editSet-0-0")
-        node("setReps").performTextReplacement("8")
-        node("setWeight").performTextReplacement("42,5")
-        click("confirmSet")
-        click("addSet-0")
-        node("saveTemplate").performScrollTo().performClick()
-        click("confirmWorkout")
-        click("startWorkout")
-        node("swipeSet-0-0").performTouchInput { swipeRight() }
-        node("restProgress").assertIsDisplayed()
-        node("toggleSet-0-0").assertIsOn()
-        node("swipeSet-0-0").performTouchInput { swipeLeft() }
-        node("toggleSet-0-0").assertIsOff()
-        click("toggleSet-0-0")
-        node("skipRest").assertIsDisplayed()
-        compose.activityRule.scenario.recreate()
-        node("toggleSet-0-0").assertIsOn()
-        node("skipRest").assertIsDisplayed()
+        saveBenchPressPlan()
+        verifySetAndRestAfterRecreation()
         click("finishWorkout")
         click("confirmWorkout")
         val saved =
@@ -147,6 +125,36 @@ class TrainingFlowTest {
         runBlocking {
             withTimeout(8.seconds) { store.data.first { it.current?.completedSets == 1 } }
         }
+    }
+
+    private fun saveBenchPressPlan() {
+        click("tab/workouts")
+        click("openWorkout")
+        node("workoutName").performTextReplacement("Грудь")
+        click("addExercise")
+        node("search").performTextReplacement("жим штанги лежа")
+        click("exercise/bench-press")
+        click("editSet-0-0")
+        node("setReps").performTextReplacement("8")
+        node("setWeight").performTextReplacement("42,5")
+        click("confirmSet")
+        click("addSet-0")
+        node("saveTemplate").performScrollTo().performClick()
+        click("confirmWorkout")
+    }
+
+    private fun verifySetAndRestAfterRecreation() {
+        click("startWorkout")
+        node("swipeSet-0-0").performTouchInput { swipeRight() }
+        node("restProgress").assertIsDisplayed()
+        node("toggleSet-0-0").assertIsOn()
+        node("swipeSet-0-0").performTouchInput { swipeLeft() }
+        node("toggleSet-0-0").assertIsOff()
+        click("toggleSet-0-0")
+        node("skipRest").assertIsDisplayed()
+        compose.activityRule.scenario.recreate()
+        node("toggleSet-0-0").assertIsOn()
+        node("skipRest").assertIsDisplayed()
     }
 
     @Test fun createAndFavoriteExercise() {

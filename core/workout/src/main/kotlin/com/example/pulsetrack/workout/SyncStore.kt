@@ -75,7 +75,7 @@ class SyncStore(
             val metadata = dao.metadata() ?: SyncMetadata()
             if (metadata.accountId != null) return@withTransaction metadata.accountId == accountId
 
-            val data = training.readData()
+            val data = training.reader.readData()
             dao.bootstrap(
                 buildList {
                     data.exercises.filter { it.custom || it.favorite }.forEach {

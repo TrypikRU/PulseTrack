@@ -29,8 +29,15 @@ fun Workout.toggleSet(
     id: String,
     now: Long,
 ): Workout {
-    if (startedAt == null || finishedAt != null) return this
-    val owner = lifts.find { it.sets.any { set -> set.id == id } } ?: return this
+    val owner =
+        if (startedAt != null &&
+            finishedAt == null
+        ) {
+            lifts.find { it.sets.any { set -> set.id == id } }
+        } else {
+            null
+        }
+    if (owner == null) return this
     val target = owner.sets.first { it.id == id }
     val startRest = !target.done && owner.restSeconds > 0
     val keepRest = target.done && restSetId != id

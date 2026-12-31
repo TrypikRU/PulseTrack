@@ -41,22 +41,7 @@ fun SectionScreen(
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
-    val (title, description) =
-        when (section) {
-            Section.Overview ->
-                "Пока нет активности" to
-                    "После первой тренировки здесь появится сводка за неделю."
-            Section.Workouts ->
-                "Тренировок пока нет" to
-                    "Здесь будут храниться ваши тренировки, упражнения и подходы."
-            Section.Statistics ->
-                "Пока мало данных" to
-                    "Когда появятся записи тренировок, вы сможете сравнивать нагрузку по неделям."
-            Section.Settings ->
-                "Системная тема" to
-                    "PulseTrack использует светлую или тёмную тему в зависимости от настроек телефона."
-        }
-
+    val (title, description) = emptyMessage(section)
     key(section) {
         Column(
             modifier =
@@ -108,6 +93,22 @@ fun SectionScreen(
         }
     }
 }
+
+private fun emptyMessage(section: Section) =
+    when (section) {
+        Section.Overview ->
+            "Пока нет активности" to
+                "После первой тренировки здесь появится сводка за неделю."
+        Section.Workouts ->
+            "Тренировок пока нет" to
+                "Здесь будут храниться ваши тренировки, упражнения и подходы."
+        Section.Statistics ->
+            "Пока мало данных" to
+                "Когда появятся записи тренировок, вы сможете сравнивать нагрузку по неделям."
+        Section.Settings ->
+            "Системная тема" to
+                "PulseTrack использует светлую или тёмную тему в зависимости от настроек телефона."
+    }
 
 @Composable
 private fun TrackArtwork(section: Section) {

@@ -64,8 +64,31 @@ internal data class Link(
     val origin: String,
 )
 
+internal interface HealthLinks {
+    @Query("SELECT * FROM health_links WHERE demo=:demo")
+    suspend fun links(demo: Boolean): List<Link>
+
+    @Insert
+    suspend fun link(link: Link)
+
+    @Query("DELETE FROM health_links WHERE demo=:demo AND sessionId=:session")
+    suspend fun unlink(
+        demo: Boolean,
+        session: String,
+    )
+
+    @Query("SELECT * FROM health_records WHERE demo=:demo AND metric='SESSION' AND id=:session AND part=0")
+    suspend fun session(
+        demo: Boolean,
+        session: String,
+    ): StoredReading?
+
+    @Query("DELETE FROM health_links WHERE demo=:demo")
+    suspend fun unlinkAll(demo: Boolean)
+}
+
 @Dao
-internal interface HealthDao {
+internal interface HealthDao : HealthLinks {
     @Query("SELECT * FROM health_records WHERE demo=:demo AND metric IN (:allowed) ORDER BY metric, id, part")
     suspend fun records(
         demo: Boolean,
@@ -89,27 +112,6 @@ internal interface HealthDao {
 
     @Query("DELETE FROM health_sources WHERE demo=:demo")
     suspend fun reset(demo: Boolean)
-
-    @Query("SELECT * FROM health_links WHERE demo=:demo")
-    suspend fun links(demo: Boolean): List<Link>
-
-    @Insert
-    suspend fun link(link: Link)
-
-    @Query("DELETE FROM health_links WHERE demo=:demo AND sessionId=:session")
-    suspend fun unlink(
-        demo: Boolean,
-        session: String,
-    )
-
-    @Query("SELECT * FROM health_records WHERE demo=:demo AND metric='SESSION' AND id=:session AND part=0")
-    suspend fun session(
-        demo: Boolean,
-        session: String,
-    ): StoredReading?
-
-    @Query("DELETE FROM health_links WHERE demo=:demo")
-    suspend fun unlinkAll(demo: Boolean)
 }
 
 @Database(entities = [StoredReading::class, ImportedAt::class, Link::class], version = 2)

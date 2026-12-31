@@ -54,21 +54,21 @@ internal class WearController(
     app: Application,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val file = AtomicFile(File(app.noBackupFilesDir, "workout.json"))
-    private val json = Json { ignoreUnknownKeys = true }
+    private val store = JournalStore(app)
     private val link = WatchLink(app, app.getString(R.string.phone_capability))
     private val changes = Channel<(Journal) -> Journal>(Channel.UNLIMITED)
     private val sends = Channel<Unit>(Channel.CONFLATED)
     private val reads = Channel<Unit>(Channel.CONFLATED)
     private val ui = MutableStateFlow(WatchState())
     val state = ui.asStateFlow()
+    private val offline = { ui.update { it.copy(connected = false) } }
 
     @Volatile private var journal = Journal()
 
     init {
         try {
-            if (file.baseFile.exists()) journal = json.decodeFromString(file.readFully().decodeToString())
-            render()
+            journal = store.read()
+            ui.update { it.render(journal) }
         } catch (_: Exception) {
             ui.update { it.copy(conflict = "Не удалось открыть журнал часов") }
         }
@@ -82,9 +82,9 @@ internal class WearController(
                 val next = change(previous)
                 if (previous == next) continue
                 try {
-                    persist(next)
+                    store.persist(next)
                     journal = next
-                    render()
+                    ui.update { it.render(next) }
                     if (next.queue.firstOrNull() != previous.queue.firstOrNull()) sends.trySend(Unit)
                 } catch (_: IOException) {
                     ui.update { it.copy(conflict = "Не удалось сохранить действие на часах") }
@@ -92,11 +92,11 @@ internal class WearController(
             }
         }
         scope.launch {
-            sends.receiveAsFlow().collect { exchange(::offline) { link.publish(journal.queue.firstOrNull()) } }
+            sends.receiveAsFlow().collect { exchange(offline) { link.publish(journal.queue.firstOrNull()) } }
         }
         scope.launch {
             reads.receiveAsFlow().collect {
-                exchange(::offline) {
+                exchange(offline) {
                     val connected = link.connected(false)
                     ui.update { it.copy(connected = connected) }
                     link.frame()?.let { frame -> changes.send { it.receive(frame) } }
@@ -116,41 +116,10 @@ internal class WearController(
         }
     }
 
-    private fun offline() = ui.update { it.copy(connected = false) }
-
-    private fun persist(value: Journal) {
-        val bytes = json.encodeToString(value).encodeToByteArray()
-        val stream = file.startWrite()
-        try {
-            stream.write(bytes)
-            file.finishWrite(stream)
-        } catch (error: IOException) {
-            file.failWrite(stream)
-            throw error
-        }
-    }
-
-    private fun render() {
-        val saved = journal
-        ui.update { old ->
-            old.copy(
-                workout = saved.workout,
-                names = saved.names,
-                pending = saved.queue.size,
-                sensor = if (old.workout?.id == saved.workout?.id) old.sensor else "",
-                bpm = saved.last?.bpm,
-                average = saved.count.takeIf { it > 0 }?.let { (saved.sum / it).toInt() },
-                maximum = saved.maximum,
-                conflict = saved.warning,
-                ready = true,
-            )
-        }
-    }
-
     fun retry() {
         refresh()
         sends.trySend(Unit)
-        scope.launch { exchange(::offline) { link.connected(true) } }
+        scope.launch { exchange(offline) { link.connected(true) } }
     }
 
     fun refresh() {
@@ -189,3 +158,38 @@ internal class WearController(
         retry()
     }
 }
+
+private class JournalStore(
+    app: Application,
+) {
+    private val file = AtomicFile(File(app.noBackupFilesDir, "workout.json"))
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun read(): Journal =
+        if (file.baseFile.exists()) json.decodeFromString<Journal>(file.readFully().decodeToString()) else Journal()
+
+    fun persist(value: Journal) {
+        val bytes = json.encodeToString(value).encodeToByteArray()
+        val stream = file.startWrite()
+        try {
+            stream.write(bytes)
+            file.finishWrite(stream)
+        } catch (error: IOException) {
+            file.failWrite(stream)
+            throw error
+        }
+    }
+}
+
+private fun WatchState.render(saved: Journal): WatchState =
+    copy(
+        workout = saved.workout,
+        names = saved.names,
+        pending = saved.queue.size,
+        sensor = if (workout?.id == saved.workout?.id) sensor else "",
+        bpm = saved.last?.bpm,
+        average = saved.count.takeIf { it > 0 }?.let { (saved.sum / it).toInt() },
+        maximum = saved.maximum,
+        conflict = saved.warning,
+        ready = true,
+    )

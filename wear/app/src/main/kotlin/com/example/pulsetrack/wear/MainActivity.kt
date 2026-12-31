@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -39,19 +40,22 @@ class MainActivity : ComponentActivity() {
                 ExerciseService.reconcile(this@MainActivity, active)
                 onPauseOrDispose { }
             }
-            WatchScreen(
-                state,
-                start = {
-                    controller.start()
-                    request()
-                },
-                controller::complete,
-                controller::skip,
-                controller::finish,
-                controller::dismiss,
-                ::request,
-                controller::retry,
-            )
+            val actions =
+                remember(controller, active, permissions) {
+                    WatchActions(
+                        start = {
+                            controller.start()
+                            request()
+                        },
+                        controller::complete,
+                        controller::skip,
+                        controller::finish,
+                        controller::dismiss,
+                        ::request,
+                        controller::retry,
+                    )
+                }
+            WatchScreen(state, actions)
         }
     }
 }

@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.pulsetrack.charts.Axis
+import com.example.pulsetrack.charts.PlotBounds
 import com.example.pulsetrack.charts.Viewport
 import com.example.pulsetrack.charts.axisFor
 import com.example.pulsetrack.charts.scatterPoints
@@ -97,10 +98,12 @@ internal fun pulsePoints(
     buildList {
         scatterPoints(
             samples,
-            horizontal,
-            vertical,
-            width,
-            height,
+            PlotBounds(
+                horizontal,
+                vertical,
+                width,
+                height,
+            ),
             { it.time.toDouble() },
             { it.bpm.toDouble() },
         ) { x, y ->

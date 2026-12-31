@@ -18,10 +18,12 @@ class ChartMathTest {
         val points = mutableListOf<Pair<Float, Float>>()
         scatterPoints(
             samples,
-            Viewport(0.0, 10.0),
-            Axis(5.0, 2),
-            10f,
-            10f,
+            PlotBounds(
+                Viewport(0.0, 10.0),
+                Axis(5.0, 2),
+                10f,
+                10f,
+            ),
             { it.first },
             { it.second },
         ) { x, y -> points.add(x to y) }
@@ -35,10 +37,12 @@ class ChartMathTest {
         ) = buildList {
             scatterPoints(
                 values,
-                Viewport(0.0, 10.0),
-                Axis(10.0, 1),
-                width,
-                10f,
+                PlotBounds(
+                    Viewport(0.0, 10.0),
+                    Axis(10.0, 1),
+                    width,
+                    10f,
+                ),
                 { it },
                 { it },
             ) { x, _ -> add(x) }

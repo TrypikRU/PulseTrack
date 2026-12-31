@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import androidx.health.services.client.ExerciseClient
 import androidx.health.services.client.ExerciseUpdateCallback
 import androidx.health.services.client.HealthServices
 import androidx.health.services.client.clearUpdateCallback
@@ -11,6 +12,7 @@ import androidx.health.services.client.data.Availability
 import androidx.health.services.client.data.DataType
 import androidx.health.services.client.data.DataTypeAvailability
 import androidx.health.services.client.data.ExerciseConfig
+import androidx.health.services.client.data.ExerciseInfo
 import androidx.health.services.client.data.ExerciseLapSummary
 import androidx.health.services.client.data.ExerciseTrackedStatus
 import androidx.health.services.client.data.ExerciseType
@@ -59,57 +61,24 @@ internal class SensorSession(
     private suspend fun track() {
         controller.sensorStatus("Поиск пульса…")
         val client = HealthServices.getClient(context).exerciseClient
-        val capabilities =
-            withTimeoutOrNull(requestTimeout) { client.getCapabilities() }
-                ?: return controller.sensorStatus("Health Services не отвечает")
-        val choices = listOf(ExerciseType.STRENGTH_TRAINING, ExerciseType.WEIGHTLIFTING, ExerciseType.WORKOUT)
-        val type =
-            choices.firstOrNull {
-                capabilities.typeToCapabilities[it]?.supportedDataTypes?.contains(DataType.HEART_RATE_BPM) == true
-            }
-        if (type == null) {
-            controller.sensorStatus("Измерение пульса недоступно на этих часах")
-            return
-        }
+        val type = supportedType(client) ?: return
         var owned = false
         try {
-            client.setUpdateCallback(this)
-            if (withTimeoutOrNull(requestTimeout) { registered.await() } == null) {
-                controller.sensorStatus("Нет ответа от Health Services")
-                return
-            }
-            val info =
-                withTimeoutOrNull(requestTimeout) { client.getCurrentExerciseInfo() }
-                    ?: return controller.sensorStatus("Health Services не отвечает")
-            if (stopped.isCompleted) return
+            val info = register(client)
+            if (info == null || stopped.isCompleted) return
             when (info.exerciseTrackedStatus) {
                 ExerciseTrackedStatus.NO_EXERCISE_IN_PROGRESS -> {
-                    val config =
-                        ExerciseConfig
-                            .builder(type)
-                            .setDataTypes(setOf(DataType.HEART_RATE_BPM))
-                            .setIsGpsEnabled(false)
-                            .setIsAutoPauseAndResumeEnabled(false)
-                            .build()
                     withContext(NonCancellable) {
-                        owned = withTimeoutOrNull(requestTimeout) {
-                            client.startExercise(config)
-                            true
-                        } ?: false
+                        owned = client.startTracking(type)
                     }
-                    if (!owned) return controller.sensorStatus("Не удалось запустить измерение пульса")
+                    if (!owned) controller.sensorStatus("Не удалось запустить измерение пульса")
                 }
                 ExerciseTrackedStatus.OWNED_EXERCISE_IN_PROGRESS -> owned = true
-                ExerciseTrackedStatus.OTHER_APP_IN_PROGRESS -> {
+                ExerciseTrackedStatus.OTHER_APP_IN_PROGRESS ->
                     controller.sensorStatus("Тренировку ведёт другое приложение")
-                    return
-                }
-                else -> {
-                    controller.sensorStatus("Не удалось определить состояние Health Services")
-                    return
-                }
+                else -> controller.sensorStatus("Не удалось определить состояние Health Services")
             }
-            stopped.await()
+            if (owned) stopped.await()
         } finally {
             stopped.complete(Unit)
             withContext(NonCancellable) {
@@ -124,6 +93,32 @@ internal class SensorSession(
                 cleanup("отключить получение данных") { client.clearUpdateCallback(this@SensorSession) }
             }
         }
+    }
+
+    private suspend fun supportedType(client: ExerciseClient): ExerciseType? {
+        val capabilities = withTimeoutOrNull(requestTimeout) { client.getCapabilities() }
+        if (capabilities == null) {
+            controller.sensorStatus("Health Services не отвечает")
+            return null
+        }
+        val choices = listOf(ExerciseType.STRENGTH_TRAINING, ExerciseType.WEIGHTLIFTING, ExerciseType.WORKOUT)
+        val type =
+            choices.firstOrNull {
+                capabilities.typeToCapabilities[it]?.supportedDataTypes?.contains(DataType.HEART_RATE_BPM) == true
+            }
+        if (type == null) controller.sensorStatus("Измерение пульса недоступно на этих часах")
+        return type
+    }
+
+    private suspend fun register(client: ExerciseClient): ExerciseInfo? {
+        client.setUpdateCallback(this)
+        if (withTimeoutOrNull(requestTimeout) { registered.await() } == null) {
+            controller.sensorStatus("Нет ответа от Health Services")
+            return null
+        }
+        val info = withTimeoutOrNull(requestTimeout) { client.getCurrentExerciseInfo() }
+        if (info == null) controller.sensorStatus("Health Services не отвечает")
+        return info
     }
 
     private suspend fun cleanup(
@@ -167,9 +162,10 @@ internal class SensorSession(
 
     override fun onExerciseUpdateReceived(update: ExerciseUpdate) {
         if (stopped.isCompleted) return
-        val workout = controller.state.value.workout ?: return
-        if (workout.id != id || workout.finishedAt != null) return
-        val start = workout.startedAt ?: return
+        val start =
+            controller.state.value.workout
+                ?.takeIf { it.id == id && it.finishedAt == null }
+                ?.startedAt ?: return
         val state = update.exerciseStateInfo.state
         for (point in update.latestMetrics.getData(DataType.HEART_RATE_BPM)) {
             val quality = (point.accuracy as? HeartRateAccuracy)?.sensorStatus
@@ -180,9 +176,10 @@ internal class SensorSession(
                 continue
             }
             val timestamp = bootTime + point.timeDurationFromBoot.toMillis()
-            val bpm = measuredBpm(start, timestamp, point.value) ?: continue
-            controller.sensorStatus("")
-            controller.sample(id, timestamp, bpm)
+            measuredBpm(start, timestamp, point.value)?.let { bpm ->
+                controller.sensorStatus("")
+                controller.sample(id, timestamp, bpm)
+            }
         }
         if (state.isEnded || state.isEnding) {
             controller.sensorStatus("Измерение прервано. Откройте тренировку повторно")
@@ -196,4 +193,18 @@ internal class SensorSession(
         // A previous Service instance may still be unregistering when Android starts its successor.
         val sessionLock = Mutex()
     }
+}
+
+private suspend fun ExerciseClient.startTracking(type: ExerciseType): Boolean {
+    val config =
+        ExerciseConfig
+            .builder(type)
+            .setDataTypes(setOf(DataType.HEART_RATE_BPM))
+            .setIsGpsEnabled(false)
+            .setIsAutoPauseAndResumeEnabled(false)
+            .build()
+    return withTimeoutOrNull(requestTimeout) {
+        startExercise(config)
+        true
+    } ?: false
 }

@@ -12,14 +12,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,8 +49,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private enum class Page { List, Editor, Pick, Catalog, Details }
-
-private enum class Prompt { Finish, Discard, Template, Delete }
 
 @Composable
 fun WorkoutScreen(
@@ -114,8 +110,12 @@ private fun TrainingPages(
             onOpened()
         }
     }
-    val plan = data.templates.find { it.id == selected }
-    val details = plan ?: data.history.find { it.id == selected }
+    val details =
+        if (page == Page.Details) {
+            data.templates.find { it.id == selected } ?: data.history.find { it.id == selected }
+        } else {
+            null
+        }
 
     fun back() {
         page = if (page == Page.Pick) Page.Editor else Page.List
@@ -126,39 +126,22 @@ private fun TrainingPages(
             WorkoutEditor(
                 current,
                 data.exercises,
-                vm::change,
-                vm::toggle,
-                { page = Page.Pick },
-                { prompt = Prompt.Template },
-                vm::start,
-                { prompt = Prompt.Finish },
-                { prompt = Prompt.Discard },
-                ::back,
                 data.history,
+                EditorActions(vm::change, vm::toggle, vm::start),
+                EditorNavigation(
+                    { page = Page.Pick },
+                    { prompt = Prompt.Template },
+                    { prompt = Prompt.Finish },
+                    { prompt = Prompt.Discard },
+                    ::back,
+                ),
             )
-        Page.Catalog, Page.Pick ->
-            Catalog(
-                data,
-                page == Page.Pick,
-                viewModel(key = "catalog-$page") { CatalogSearch(createSavedStateHandle(), vm.data) },
-                vm::saveExercise,
-                ::back,
-            ) {
-                vm.add(it)
-                page = Page.Editor
-            }
+        Page.Catalog, Page.Pick -> CatalogPage(data, page, vm, ::back) { page = Page.Editor }
         Page.Details if details != null ->
-            Summary(
-                details,
-                data,
-                ::back,
-                {
-                    vm.create(details)
-                    page = Page.Editor
-                },
-                { prompt = Prompt.Delete },
-                health,
-            )
+            details.Summary(data, ::back, {
+                vm.create(details)
+                page = Page.Editor
+            }, { prompt = Prompt.Delete }, health)
         else ->
             TrainingList(data, {
                 if (current == null) vm.create()
@@ -169,68 +152,34 @@ private fun TrainingPages(
             }
     }
     val ask = prompt ?: return
-    var title by rememberSaveable(ask) { mutableStateOf(current?.name.orEmpty()) }
-    val replace = data.templates.any { it.name.equals(title.trim(), ignoreCase = true) }
-    val action =
-        when (ask) {
-            Prompt.Finish -> "Завершить"
-            Prompt.Template -> if (replace) "Обновить" else "Сохранить"
-            else -> "Удалить"
-        }
-    AlertDialog(
-        modifier = Modifier.dismissKeyboardOnTap(),
-        onDismissRequest = { prompt = null },
-        title = {
-            Text(
-                when (ask) {
-                    Prompt.Finish -> "Завершить тренировку?"
-                    Prompt.Discard -> "Удалить текущую тренировку?"
-                    Prompt.Delete -> "Удалить шаблон?"
-                    Prompt.Template -> "Название шаблона"
-                },
-            )
-        },
-        text = {
-            when (ask) {
-                Prompt.Finish -> {
-                    val progress = "${current?.completedSets} из ${current?.totalSets}"
-                    Text("Выполнено подходов: $progress. В объём войдут только выполненные.")
-                }
-                Prompt.Discard -> Text("Текущая запись будет удалена без сохранения в историю.")
-                Prompt.Delete -> Text("«${plan?.name}» исчезнет из шаблонов. История сохранится.")
-                Prompt.Template ->
-                    OutlinedTextField(
-                        title,
-                        { if (it.length <= 60) title = it },
-                        Modifier.textInput(),
-                        singleLine = true,
-                        supportingText = {
-                            if (replace) Text("Шаблон с этим именем будет заменён.")
-                        },
-                    )
+    TrainingPrompt(ask, data, details, { prompt = null }) { title ->
+        if (ask != Prompt.Template) page = Page.List
+        vm.confirm(ask, selected, title)
+        prompt = null
+    }
+}
+
+@Composable
+private fun CatalogPage(
+    data: TrainingData,
+    page: Page,
+    vm: WorkoutViewModel,
+    back: () -> Unit,
+    edit: () -> Unit,
+) {
+    Catalog(
+        data,
+        viewModel(key = "catalog-$page") { CatalogSearch(createSavedStateHandle(), vm.data) },
+        vm.writes::saveExercise,
+        back,
+        if (page == Page.Pick) {
+            {
+                vm.add(it)
+                edit()
             }
+        } else {
+            null
         },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    when (ask) {
-                        Prompt.Finish, Prompt.Discard -> {
-                            vm.close(ask == Prompt.Finish)
-                            page = Page.List
-                        }
-                        Prompt.Template -> vm.saveTemplate(title)
-                        Prompt.Delete -> {
-                            vm.deleteTemplate(selected)
-                            page = Page.List
-                        }
-                    }
-                    prompt = null
-                },
-                enabled = ask != Prompt.Template || title.isNotBlank(),
-                modifier = Modifier.testTag("confirmWorkout"),
-            ) { Text(action) }
-        },
-        dismissButton = { TextButton({ prompt = null }) { Text("Отмена") } },
     )
 }
 
@@ -339,14 +288,14 @@ internal fun summary(workout: Workout): String =
     }
 
 @Composable
-private fun Summary(
-    workout: Workout,
+private fun Workout.Summary(
     data: TrainingData,
     back: () -> Unit,
     repeat: () -> Unit,
     delete: () -> Unit,
     health: @Composable (String) -> Unit,
 ) {
+    val workout = this
     val template = workout.finishedAt == null
     LazyColumn(
         Modifier.widthIn(max = 600.dp).fillMaxSize(),

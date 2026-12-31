@@ -99,6 +99,23 @@ internal fun Snapshot.summary(
             )
         }
 
+    val days = rows.dailySummaries(zone)
+    return HealthState(
+        access = access,
+        demo = demo,
+        lastImport = stamps.maxOfOrNull { it.time },
+        importedAt = stamps.associate { it.metric to it.time },
+        counts = rows.groupingBy { it.metric }.eachCount(),
+        devices = rows.mapNotNull { it.device }.distinct(),
+        days = days,
+        sessions = imported,
+        available = available,
+    )
+}
+
+private fun List<Reading>.dailySummaries(zone: ZoneId): List<DaySummary> {
+    val rows = this
+
     fun date(time: Long) = Instant.ofEpochMilli(time).atZone(zone).toLocalDate()
     val dates = sortedSetOf<LocalDate>()
     for (row in rows) {
@@ -120,15 +137,6 @@ internal fun Snapshot.summary(
                     .toEpochMilli()
             DaySummary(day, rows.indicators(from, until))
         }
-    return HealthState(
-        access = access,
-        demo = demo,
-        lastImport = stamps.maxOfOrNull { it.time },
-        importedAt = stamps.associate { it.metric to it.time },
-        counts = rows.groupingBy { it.metric }.eachCount(),
-        devices = rows.mapNotNull { it.device }.distinct(),
-        days = days,
-        sessions = imported,
-        available = available,
-    )
+
+    return days
 }

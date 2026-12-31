@@ -15,6 +15,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class JournalTest {
+    @Test fun onlyActiveSessionAcceptsMeasurementsAndSetActions() {
+        val started = Journal().start(1000)
+        val workout = requireNotNull(started.workout)
+        val sets = workout.lifts.single().sets
+        val draft = Journal(workout.copy(startedAt = null))
+        val point = WatchPoint(1000, 100)
+        assertEquals(draft, draft.complete(sets.first().id, 1100).sample(workout.id, point))
+        assertEquals(started, started.sample("another", point))
+        assertEquals(started, started.sample(workout.id, WatchPoint(999, 100)))
+        assertEquals(started, started.finish(1100))
+        val measured = started.sample(workout.id, point)
+        assertEquals(point, measured.last)
+        val finished = measured.complete(sets.first().id, 1100).finish(1200)
+        assertEquals(finished, finished.sample(workout.id, WatchPoint(1300, 110)))
+        assertEquals(finished, finished.complete(sets.last().id, 1400).finish(1500))
+    }
+
     @Test fun offlineRestartDrainsOnlyMatchingHead() {
         val start = Journal().start(1000)
         val set =
